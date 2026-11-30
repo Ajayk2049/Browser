@@ -31,8 +31,11 @@ void main() {
 
       // Verify Quick Links
       expect(find.text('Google'), findsOneWidget);
-      expect(find.text('Linear'), findsOneWidget);
-      expect(find.text('Figma'), findsOneWidget);
+      expect(find.text('YouTube'), findsOneWidget);
+      expect(find.text('Facebook'), findsOneWidget);
+      expect(find.text('Reddit'), findsOneWidget);
+      expect(find.text('Linear'), findsNothing);
+      expect(find.text('Figma'), findsNothing);
       expect(find.text('Add'), findsOneWidget);
 
       // Verify Section headers

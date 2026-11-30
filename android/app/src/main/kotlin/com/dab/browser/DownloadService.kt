@@ -25,7 +25,9 @@ class DownloadService : Service() {
         val lastEmitTimes = ConcurrentHashMap<String, Long>(); val lastDbSaveTimes = ConcurrentHashMap<String, Long>()
         const val THROTTLE_INTERVAL_MS = 250L; const val DB_SAVE_INTERVAL_MS = 5000L
         var onProgressCallback: ((DownloadTask) -> Unit)? = null
-        @Volatile var maxConcurrentDownloads = 3; @Volatile var globalSpeedLimitBytesPerSec = 0L
+        @Volatile var maxConcurrentDownloads = 3
+        @Volatile var globalSpeedLimitBytesPerSec = 0L
+        @Volatile var globalUploadLimitBytesPerSec = 0L
 
         fun dispatchProgress(task: DownloadTask, isStateChange: Boolean = false, db: DownloadDatabase? = null, onUpdateNotification: ((DownloadTask) -> Unit)? = null) {
             val now = System.currentTimeMillis(); val lastTime = lastEmitTimes[task.id] ?: 0L
@@ -81,7 +83,7 @@ class DownloadService : Service() {
     fun startDownload(taskId: String, url: String, destinationPath: String, segmentsCount: Int = 8, startNow: Boolean = true, referer: String? = null, totalBytes: Long = -1L, audioUrl: String? = null, audioBytes: Long = 0L, requestHeaders: String? = null) {
         val isTor = TorrentEngine.isMagnetOrTorrent(url); val isYt = url.contains("googlevideo.com") || audioUrl != null
         val finalSegs = if (isYt) 1 else segmentsCount
-        val task = allTasks.getOrPut(taskId) { DownloadTask(taskId, url, destinationPath, finalSegs, speedLimitBytesPerSec = globalSpeedLimitBytesPerSec, isTorrent = isTor, referer = referer, totalBytes = totalBytes, audioUrl = audioUrl, audioBytes = audioBytes, requestHeaders = requestHeaders) }
+        val task = allTasks.getOrPut(taskId) { DownloadTask(taskId, url, destinationPath, finalSegs, isTorrent = isTor, referer = referer, totalBytes = totalBytes, audioUrl = audioUrl, audioBytes = audioBytes, requestHeaders = requestHeaders) }
         if (totalBytes > 0 && task.totalBytes <= 0) task.totalBytes = totalBytes
         if (referer != null) task.referer = referer; if (audioUrl != null) task.audioUrl = audioUrl
         if (audioBytes > 0 && task.audioBytes <= 0) task.audioBytes = audioBytes
@@ -134,7 +136,10 @@ class DownloadService : Service() {
                     if (updated.status in listOf(DownloadStatus.COMPLETED, DownloadStatus.FAILED, DownloadStatus.CANCELED, DownloadStatus.PAUSED)) { processQueue(); checkAutoStop() }
                 }
             }
-            if (globalSpeedLimitBytesPerSec > 0 && task.speedLimitBytesPerSec == 0L) tEngine.setSpeedLimit(globalSpeedLimitBytesPerSec)
+            val effectiveDl = if (task.speedLimitBytesPerSec > 0) task.speedLimitBytesPerSec else globalSpeedLimitBytesPerSec
+            val effectiveUl = if (task.uploadLimitBytesPerSec > 0) task.uploadLimitBytesPerSec else globalUploadLimitBytesPerSec
+            if (effectiveDl > 0) tEngine.setSpeedLimit(effectiveDl)
+            if (effectiveUl > 0) tEngine.setUploadLimit(effectiveUl)
             tEngine.start(); return
         }
         if (forceRestart) activeEngines.remove(task.id)?.shutdown()
@@ -146,7 +151,8 @@ class DownloadService : Service() {
                 }
             }
         }
-        if (globalSpeedLimitBytesPerSec > 0 && engine.speedLimitBytesPerSec == 0L) engine.setSpeedLimit(globalSpeedLimitBytesPerSec)
+        val effectiveDl = if (task.speedLimitBytesPerSec > 0) task.speedLimitBytesPerSec else globalSpeedLimitBytesPerSec
+        if (effectiveDl > 0) engine.setSpeedLimit(effectiveDl)
         engine.start(forceRestart = forceRestart)
     }
 
@@ -233,10 +239,39 @@ class DownloadService : Service() {
 
     fun resumeAll() = allTasks.values.filter { it.status == DownloadStatus.PAUSED }.forEach { enqueueTask(it) }
     fun setMaxConcurrent(limit: Int) { maxConcurrentDownloads = limit.coerceAtLeast(1); processQueue() }
-    fun setSpeedLimit(taskId: String?, bytesPerSec: Long) {
+    fun setSpeedLimit(taskId: String?, bytesPerSec: Long, isUpload: Boolean = false) {
         val limit = bytesPerSec.coerceAtLeast(0L)
-        if (taskId != null) { activeEngines[taskId]?.setSpeedLimit(limit); activeTorrentEngines[taskId]?.setSpeedLimit(limit); allTasks[taskId]?.let { it.speedLimitBytesPerSec = limit; db.upsertTask(it) } }
-        else { globalSpeedLimitBytesPerSec = limit; activeEngines.values.forEach { it.setSpeedLimit(limit) }; activeTorrentEngines.values.forEach { it.setSpeedLimit(limit) }; allTasks.values.forEach { it.speedLimitBytesPerSec = limit; db.upsertTask(it) } }
+        if (taskId != null) {
+            val task = allTasks[taskId]
+            if (isUpload) {
+                task?.let { it.uploadLimitBytesPerSec = limit; db.upsertTask(it); dispatchProgress(it, isStateChange = true) }
+                val effectiveUl = if (limit > 0) limit else globalUploadLimitBytesPerSec
+                activeTorrentEngines[taskId]?.setUploadLimit(effectiveUl)
+            } else {
+                task?.let { it.speedLimitBytesPerSec = limit; db.upsertTask(it); dispatchProgress(it, isStateChange = true) }
+                val effectiveDl = if (limit > 0) limit else globalSpeedLimitBytesPerSec
+                activeEngines[taskId]?.setSpeedLimit(effectiveDl)
+                activeTorrentEngines[taskId]?.setSpeedLimit(effectiveDl)
+            }
+        } else {
+            if (isUpload) {
+                globalUploadLimitBytesPerSec = limit
+                activeTorrentEngines.forEach { (id, engine) ->
+                    val taskOverride = allTasks[id]?.uploadLimitBytesPerSec ?: 0L
+                    engine.setUploadLimit(if (taskOverride > 0) taskOverride else limit)
+                }
+            } else {
+                globalSpeedLimitBytesPerSec = limit
+                activeEngines.forEach { (id, engine) ->
+                    val taskOverride = allTasks[id]?.speedLimitBytesPerSec ?: 0L
+                    engine.setSpeedLimit(if (taskOverride > 0) taskOverride else limit)
+                }
+                activeTorrentEngines.forEach { (id, engine) ->
+                    val taskOverride = allTasks[id]?.speedLimitBytesPerSec ?: 0L
+                    engine.setSpeedLimit(if (taskOverride > 0) taskOverride else limit)
+                }
+            }
+        }
     }
 
     private fun checkAutoStop() {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
@@ -59,7 +61,7 @@ void main() {
     testWidgets('shows only explicitly allowed permissions and revokes on toggle', (tester) async {
       // Explicitly allow ONLY microphone beforehand. The state update is
       // synchronous; do not await persistence (no path_provider in tests).
-      SitePermissionsService.instance.setPermission('thehindu.com', 'microphone', true);
+      unawaited(SitePermissionsService.instance.setPermission('thehindu.com', 'microphone', true));
 
       await tester.pumpWidget(
         buildTestable(
@@ -89,7 +91,7 @@ void main() {
       expect(find.text('Microphone'), findsNothing);
     });
 
-    testWidgets('does not claim a certificate for the home page', (tester) async {
+    testWidgets('shows the home page as a secure built-in page', (tester) async {
       await tester.pumpWidget(
         buildTestable(
           const PageSecuritySheet(
@@ -100,11 +102,16 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Dab Browser'), findsOneWidget);
-      expect(find.text('Connection is secure'), findsNothing);
+      expect(find.text('Dab Browser Home Page'), findsOneWidget);
+      expect(find.text('Connection is secure'), findsOneWidget);
+      expect(find.text('Page Information'), findsOneWidget);
+      expect(find.text('Source: Dab Browser (built-in)'), findsOneWidget);
+      expect(find.text('Status: Secure'), findsOneWidget);
       expect(find.text('Certificate Information'), findsNothing);
       expect(find.textContaining('Antigravity'), findsNothing);
       expect(find.textContaining('Certifier:'), findsNothing);
+      // A built-in page has no site permissions.
+      expect(find.text('Site Permissions'), findsNothing);
     });
   });
 
@@ -134,7 +141,8 @@ void main() {
       expect(lockTapped, isTrue);
     });
 
-    testWidgets('home page does not show a lock icon', (tester) async {
+    testWidgets('home page keeps the lock icon and opens page info', (tester) async {
+      var lockTapped = false;
       final controller = TextEditingController();
 
       await tester.pumpWidget(
@@ -144,7 +152,7 @@ void main() {
               controller: controller,
               onSubmitted: (_) {},
               onReload: () {},
-              onOpenPageInfo: () {},
+              onOpenPageInfo: () => lockTapped = true,
               isHome: true,
             ),
           ),
@@ -152,7 +160,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byIcon(PhosphorIcons.lockSimple), findsNothing);
+      expect(find.byIcon(PhosphorIcons.lockSimple), findsOneWidget);
+      await tester.tap(find.byIcon(PhosphorIcons.lockSimple));
+      await tester.pumpAndSettle();
+      expect(lockTapped, isTrue);
     });
   });
 }

@@ -73,8 +73,13 @@ class _TorrentDetailsScreenState extends State<TorrentDetailsScreen> {
     }
   }
 
-  void _openSpeedLimitDialog() {
-    SpeedLimitDialog.show(context, taskId: _task.id, currentLimitBytes: _task.speedLimitBytesPerSec);
+  void _openSpeedLimitDialog({bool isUpload = false}) {
+    SpeedLimitDialog.show(
+      context,
+      taskId: _task.id,
+      currentLimitBytes: isUpload ? _task.uploadLimitBytesPerSec : _task.speedLimitBytesPerSec,
+      isUpload: isUpload,
+    );
   }
 
   @override
@@ -100,7 +105,16 @@ class _TorrentDetailsScreenState extends State<TorrentDetailsScreen> {
               children: [
                 DownloadDetailComponents.buildCircleButton(PhosphorIcons.caretLeft, fgColor, isDark, () => Navigator.of(context).maybePop()),
                 Expanded(child: Center(child: Text('Torrent Details', style: TextStyle(fontFamily: 'Inter', fontSize: 17, fontWeight: FontWeight.w600, color: fgColor)))),
-                DownloadDetailComponents.buildCircleButton(PhosphorIcons.dotsThreeVertical, fgColor, isDark, () {}),
+                DownloadDetailComponents.buildMenuCircleButton<String>(
+                  icon: PhosphorIcons.dotsThreeVertical,
+                  fg: fgColor,
+                  isDark: isDark,
+                  items: [
+                    PopupMenuItem(value: 'dl', child: Text('Download speed limit', style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600, color: fgColor))),
+                    PopupMenuItem(value: 'ul', child: Text('Upload speed limit', style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600, color: fgColor))),
+                  ],
+                  onSelected: (v) => _openSpeedLimitDialog(isUpload: v == 'ul'),
+                ),
               ],
             ),
           ),
@@ -176,7 +190,7 @@ class _TorrentDetailsScreenState extends State<TorrentDetailsScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(_task.progressPercentage, style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w700, color: fgColor)),
-              Text(isDone ? 'Completed' : '${_task.etaFormatted} left • ${_task.speedFormatted}', style: TextStyle(fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.w500, color: subColor)),
+              Text(isDone ? 'Completed in ${_task.elapsedFormatted}' : '${_task.etaFormatted} left • ${_task.speedFormatted}', style: TextStyle(fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.w500, color: subColor)),
             ],
           ),
           const SizedBox(height: 8.0),
@@ -192,9 +206,9 @@ class _TorrentDetailsScreenState extends State<TorrentDetailsScreen> {
           const SizedBox(height: 16.0),
           Row(
             children: [
-              DownloadDetailComponents.buildStatBox('SPEED', isDone ? '0 B/s' : _task.speedFormatted, fgColor, subColor, isDark, _openSpeedLimitDialog),
+              DownloadDetailComponents.buildStatBox(isDone ? 'TIME TAKEN' : 'SPEED', isDone ? _task.elapsedFormatted : _task.speedFormatted, fgColor, subColor, isDark),
               const SizedBox(width: 8.0),
-              DownloadDetailComponents.buildStatBox('PEERS', '${_task.seeders + _task.leechers}', fgColor, subColor, isDark),
+              DownloadDetailComponents.buildStatBox(isDone ? 'UPLOAD' : 'PEERS', isDone ? _task.uploadSpeedFormatted : '${_task.seeders + _task.leechers}', fgColor, subColor, isDark),
               const SizedBox(width: 8.0),
               DownloadDetailComponents.buildStatBox('SEEDS', '${_task.seeders}', fgColor, subColor, isDark),
             ],
@@ -205,9 +219,6 @@ class _TorrentDetailsScreenState extends State<TorrentDetailsScreen> {
   }
 
   Widget _buildFileDetailsCard(Color cardBg, Color borderColor, Color fgColor, Color subColor) {
-    final limitStr = _task.speedLimitBytesPerSec > 0
-        ? '${(_task.speedLimitBytesPerSec / (1024 * 1024)).toStringAsFixed(1)} MB/s'
-        : 'Unlimited • Tap to limit';
     return Container(
       decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(16.0), border: Border.all(color: borderColor)),
       child: Column(
@@ -215,11 +226,6 @@ class _TorrentDetailsScreenState extends State<TorrentDetailsScreen> {
           DownloadDetailComponents.buildDetailRow('Downloaded', '${_task.downloadedSizeFormatted} of ${_task.fileSizeFormatted}', fgColor, subColor),
           DownloadDetailComponents.buildDivider(borderColor),
           DownloadDetailComponents.buildDetailRow('Saved to', _task.destinationPath.isNotEmpty ? _task.destinationPath : '/storage/emulated/0/Download', fgColor, subColor, isPath: true),
-          DownloadDetailComponents.buildDivider(borderColor),
-          InkWell(
-            onTap: _openSpeedLimitDialog,
-            child: DownloadDetailComponents.buildDetailRow('Speed limit', limitStr, fgColor, subColor),
-          ),
           DownloadDetailComponents.buildDivider(borderColor),
           DownloadDetailComponents.buildDetailRow('Added', _task.dateLabel ?? 'Today', fgColor, subColor),
           DownloadDetailComponents.buildDivider(borderColor),

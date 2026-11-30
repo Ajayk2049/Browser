@@ -266,7 +266,29 @@ class DownloadService {
     return (await _methodChannel.invokeMethod<bool>('resumeAll')) ?? false;
   }
   Future<bool> setMaxConcurrentDownloads(int limit) async => (await _methodChannel.invokeMethod<bool>('setMaxConcurrent', {'limit': limit})) ?? false;
-  Future<bool> setSpeedLimit({String? taskId, required int bytesPerSecond}) async => (await _methodChannel.invokeMethod<bool>('setSpeedLimit', {'taskId': taskId, 'bytesPerSec': bytesPerSecond})) ?? false;
+  Future<bool> setSpeedLimit({
+    String? taskId,
+    required int bytesPerSecond,
+    bool isUpload = false,
+  }) async =>
+      (await _methodChannel.invokeMethod<bool>('setSpeedLimit', {
+        'taskId': taskId,
+        'bytesPerSec': bytesPerSecond,
+        'isUpload': isUpload,
+      })) ??
+      false;
+
+  Future<({int downloadBytesPerSec, int uploadBytesPerSec})> getGlobalSpeedLimits() async {
+    try {
+      final res = await _methodChannel.invokeMapMethod<String, dynamic>('getGlobalSpeedLimits');
+      return (
+        downloadBytesPerSec: (res?['downloadBytesPerSec'] as num?)?.toInt() ?? 0,
+        uploadBytesPerSec: (res?['uploadBytesPerSec'] as num?)?.toInt() ?? 0,
+      );
+    } catch (_) {
+      return (downloadBytesPerSec: 0, uploadBytesPerSec: 0);
+    }
+  }
   Future<bool> scheduleTorrentSeeding({required String taskId, bool wifiOnly = true, bool requiresCharging = true}) async => (await _methodChannel.invokeMethod<bool>('scheduleSeeding', {'taskId': taskId, 'wifiOnly': wifiOnly, 'requiresCharging': requiresCharging})) ?? false;
   Future<bool> stopTorrentSeeding(String taskId) async => (await _methodChannel.invokeMethod<bool>('stopSeeding', {'taskId': taskId})) ?? false;
   Future<bool> failDownload(String taskId, String reason) async {

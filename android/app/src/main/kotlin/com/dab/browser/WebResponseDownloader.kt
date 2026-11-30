@@ -48,7 +48,8 @@ object WebResponseDownloader {
             destinationPath = destFile.absolutePath,
             segmentsCount = 1,
             totalBytes = totalBytes,
-            status = DownloadStatus.DOWNLOADING
+            status = DownloadStatus.DOWNLOADING,
+            activeStartMs = System.currentTimeMillis()
         )
 
         val db = DownloadDatabase(appContext)
@@ -84,10 +85,18 @@ object WebResponseDownloader {
                 }
                 task.downloadedBytes = downloaded
                 if (task.totalBytes <= 0) task.totalBytes = downloaded
+                if (task.activeStartMs > 0L) {
+                    task.elapsedMs += (System.currentTimeMillis() - task.activeStartMs).coerceAtLeast(0L)
+                    task.activeStartMs = 0L
+                }
                 task.speedBytesPerSec = 0L
                 task.status = DownloadStatus.COMPLETED
                 DownloadService.dispatchProgress(task, isStateChange = true, db = db)
             } catch (e: Exception) {
+                if (task.activeStartMs > 0L) {
+                    task.elapsedMs += (System.currentTimeMillis() - task.activeStartMs).coerceAtLeast(0L)
+                    task.activeStartMs = 0L
+                }
                 task.speedBytesPerSec = 0L
                 task.status = DownloadStatus.FAILED
                 task.errorMessage = e.message ?: "Stream download failed"

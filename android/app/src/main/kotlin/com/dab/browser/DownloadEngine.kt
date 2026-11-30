@@ -21,25 +21,32 @@ class DownloadEngine(
     @Volatile var speedLimitBytesPerSec: Long = task.speedLimitBytesPerSec
     private var lastThrottleTime = System.currentTimeMillis(); private var bytesInWindow = 0L
 
-    fun setSpeedLimit(bytesPerSec: Long) { speedLimitBytesPerSec = bytesPerSec; task.speedLimitBytesPerSec = bytesPerSec }; fun shutdown() { isPaused.set(true); downloadJob?.cancel() }
+    fun setSpeedLimit(bytesPerSec: Long) { speedLimitBytesPerSec = bytesPerSec }; fun shutdown() { isPaused.set(true); downloadJob?.cancel() }
+    private fun markActiveStarted() { if (task.activeStartMs == 0L) task.activeStartMs = System.currentTimeMillis() }
+    private fun commitActiveElapsed() {
+        if (task.activeStartMs > 0L) {
+            task.elapsedMs += (System.currentTimeMillis() - task.activeStartMs).coerceAtLeast(0L)
+            task.activeStartMs = 0L
+        }
+    }
     fun start(forceRestart: Boolean = false) {
         if (!forceRestart && task.status == DownloadStatus.DOWNLOADING) { Log.d("DLREFRESH", "start() early return hit for ${task.id}"); return }
-        isPaused.set(false); isCanceled.set(false); task.status = DownloadStatus.CONNECTING; onProgressUpdate(task)
+        isPaused.set(false); isCanceled.set(false); markActiveStarted(); task.status = DownloadStatus.CONNECTING; onProgressUpdate(task)
         Log.d("DLREFRESH", "start() launching job for ${task.id} (force=$forceRestart)")
         downloadJob = scope.launch {
             try { executeDownload() } catch (_: CancellationException) {} catch (e: LinkExpiredException) {
                 Log.w("DLREFRESH", "engine: emitted LINK_EXPIRED for ${task.id}")
-                task.status = DownloadStatus.LINK_EXPIRED; task.errorMessage = "LINK_EXPIRED"; task.speedBytesPerSec = 0L; onSaveSegments?.invoke(task.segments); onProgressUpdate(task)
+                commitActiveElapsed(); task.status = DownloadStatus.LINK_EXPIRED; task.errorMessage = "LINK_EXPIRED"; task.speedBytesPerSec = 0L; onSaveSegments?.invoke(task.segments); onProgressUpdate(task)
             } catch (e: Exception) {
-                task.status = DownloadStatus.FAILED; val msg = e.message ?: "Download failed"
+                commitActiveElapsed(); task.status = DownloadStatus.FAILED; val msg = e.message ?: "Download failed"
                 task.errorMessage = if (msg.contains("403") || msg.contains("410")) "Download link expired — refresh link" else msg
                 task.speedBytesPerSec = 0L; onProgressUpdate(task)
             }
         }
     }
-    fun pause() { isPaused.set(true); downloadJob?.cancel(); task.status = DownloadStatus.PAUSED; task.speedBytesPerSec = 0L; onSaveSegments?.invoke(task.segments); onProgressUpdate(task) }
+    fun pause() { isPaused.set(true); downloadJob?.cancel(); commitActiveElapsed(); task.status = DownloadStatus.PAUSED; task.speedBytesPerSec = 0L; onSaveSegments?.invoke(task.segments); onProgressUpdate(task) }
     fun cancel() {
-        isCanceled.set(true); downloadJob?.cancel(); task.status = DownloadStatus.CANCELED; task.speedBytesPerSec = 0L
+        isCanceled.set(true); downloadJob?.cancel(); commitActiveElapsed(); task.status = DownloadStatus.CANCELED; task.speedBytesPerSec = 0L
         try {
             File("${task.destinationPath}.part").delete()
             File("${task.destinationPath}.audio.part").delete()
@@ -55,7 +62,7 @@ class DownloadEngine(
             try {
                 val ok = PlaylistDownloadHelper.download(task, extraHeaders, isPaused, isCanceled) { onProgressUpdate(task) }
                 if (ok && !isPaused.get() && !isCanceled.get()) {
-                    task.status = DownloadStatus.COMPLETED; task.speedBytesPerSec = 0L; onProgressUpdate(task)
+                    commitActiveElapsed(); task.status = DownloadStatus.COMPLETED; task.speedBytesPerSec = 0L; onProgressUpdate(task)
                 }
             } finally { speedTracker.cancel() }
             return@withContext
@@ -69,7 +76,7 @@ class DownloadEngine(
                     try {
                         val ok = PlaylistDownloadHelper.download(task, extraHeaders, isPaused, isCanceled) { onProgressUpdate(task) }
                         if (ok && !isPaused.get() && !isCanceled.get()) {
-                            task.status = DownloadStatus.COMPLETED; task.speedBytesPerSec = 0L; onProgressUpdate(task)
+                            commitActiveElapsed(); task.status = DownloadStatus.COMPLETED; task.speedBytesPerSec = 0L; onProgressUpdate(task)
                         }
                     } finally { speedTracker.cancel() }
                     return@withContext
@@ -136,7 +143,7 @@ class DownloadEngine(
                 } else {
                     if (destFile.exists()) destFile.delete(); partFile.renameTo(destFile)
                 }
-                task.status = DownloadStatus.COMPLETED; task.speedBytesPerSec = 0L; onProgressUpdate(task)
+                commitActiveElapsed(); task.status = DownloadStatus.COMPLETED; task.speedBytesPerSec = 0L; onProgressUpdate(task)
             }
         } finally {
             speedTracker.cancel(); activeJobs.forEach { it.cancel() }; activeJobs.joinAll()
@@ -181,6 +188,7 @@ class DownloadEngine(
 
     private fun handleWorkerFailure(e: Exception, workerScope: CoroutineScope) {
         if (isPaused.get() || isCanceled.get()) return
+        commitActiveElapsed()
         if (e is LinkExpiredException) {
             task.status = DownloadStatus.LINK_EXPIRED; task.errorMessage = "LINK_EXPIRED"; task.speedBytesPerSec = 0L
             onSaveSegments?.invoke(task.segments); onProgressUpdate(task); workerScope.cancel()

@@ -34,6 +34,7 @@ object GeckoRuntimeProvider {
         val settings = GeckoRuntimeSettings.Builder()
             .contentBlocking(cbSettings)
             .extensionsProcessEnabled(true)
+            .loginAutofillEnabled(true)
             // Debug builds: surface page/extension console output in logcat so
             // the media sniffer and page scripting are diagnosable.
             .consoleOutput(debuggable)

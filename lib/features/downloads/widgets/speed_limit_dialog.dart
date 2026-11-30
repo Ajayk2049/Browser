@@ -1,161 +1,276 @@
 import 'package:flutter/material.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
-import '../../../theme/tokens/app_radius.dart';
-import '../../../theme/tokens/app_spacing.dart';
-import '../../../theme/tokens/app_typography.dart';
+import '../models/download_task.dart';
 import '../services/download_service.dart';
 
-/// Modal dialog for throttling per-task or global download speeds.
-/// Adheres to monochrome design principles and rules.md §13, §29.2 (< 200 lines).
-class SpeedLimitDialog extends StatelessWidget {
+/// Monochrome bottom sheet for setting per-task or universal download/upload speed limits.
+class SpeedLimitDialog extends StatefulWidget {
   final String? taskId;
   final int currentLimitBytes;
+  final bool isUpload;
 
   const SpeedLimitDialog({
     super.key,
     this.taskId,
     required this.currentLimitBytes,
+    this.isUpload = false,
   });
 
-  static const List<Map<String, dynamic>> _presets = [
-    {'label': 'No Limit (Max speed)', 'bytes': 0},
-    {'label': '512 KB/s', 'bytes': 512 * 1024},
-    {'label': '1.0 MB/s', 'bytes': 1024 * 1024},
-    {'label': '2.5 MB/s', 'bytes': 2560 * 1024},
-    {'label': '5.0 MB/s', 'bytes': 5 * 1024 * 1024},
-    {'label': '10.0 MB/s', 'bytes': 10 * 1024 * 1024},
-  ];
-
-  static Future<int?> show(
+  static Future<void> show(
     BuildContext context, {
     String? taskId,
-    required int currentLimitBytes,
+    int currentLimitBytes = 0,
+    bool isUpload = false,
   }) {
-    return showDialog<int>(
+    return showModalBottomSheet(
       context: context,
-      builder: (ctx) => SpeedLimitDialog(
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => SpeedLimitDialog(
         taskId: taskId,
         currentLimitBytes: currentLimitBytes,
+        isUpload: isUpload,
       ),
     );
   }
 
-  void _selectLimit(BuildContext context, int bytes) {
+  @override
+  State<SpeedLimitDialog> createState() => _SpeedLimitDialogState();
+}
+
+class _SpeedLimitDialogState extends State<SpeedLimitDialog> {
+  static final List<int> _stops = [
+    0,
+    for (int kb = 64; kb <= 1024; kb += 64) kb * 1024,
+    for (int halfMb = 3; halfMb <= 20; halfMb++) halfMb * 512 * 1024,
+    for (int mb = 15; mb <= 50; mb += 5) mb * 1024 * 1024,
+  ];
+
+  static const List<({String label, int bytes})> _presets = [
+    (label: 'Unlimited', bytes: 0),
+    (label: '256 KB/s', bytes: 256 * 1024),
+    (label: '512 KB/s', bytes: 512 * 1024),
+    (label: '1 MB/s', bytes: 1024 * 1024),
+    (label: '2.5 MB/s', bytes: 2621440),
+    (label: '5 MB/s', bytes: 5 * 1024 * 1024),
+    (label: '10 MB/s', bytes: 10 * 1024 * 1024),
+  ];
+
+  late int _bytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _bytes = widget.currentLimitBytes < 0 ? 0 : widget.currentLimitBytes;
+  }
+
+  int _nearestStopIndex(int bytes) {
+    if (bytes <= 0) return 0;
+    int bestIdx = 0;
+    int bestDiff = (bytes - _stops[0]).abs();
+    for (int i = 1; i < _stops.length; i++) {
+      final diff = (bytes - _stops[i]).abs();
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+
+  String _formatLimit(int bytes) =>
+      bytes <= 0 ? 'Unlimited' : DownloadTask.formatSpeed(bytes);
+
+  void _apply() {
     DownloadService().setSpeedLimit(
-      taskId: taskId,
-      bytesPerSecond: bytes,
+      taskId: widget.taskId,
+      bytesPerSecond: _bytes,
+      isUpload: widget.isUpload,
     );
-    Navigator.of(context).pop(bytes);
-    final text = bytes > 0
-        ? 'Speed limit set to ${_formatBytes(bytes)}/s'
-        : 'Speed limit removed';
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(text),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
-      ),
-    );
-  }
-
-  String _formatBytes(int bytes) {
-    if (bytes >= 1024 * 1024) return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-    if (bytes >= 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
-    return '$bytes B';
+    Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark ? const Color(0xFF131722) : Colors.white;
-    final border = isDark ? const Color(0xFF272E3F) : const Color(0xFFE2E8F0);
-    final textPrimary = isDark ? Colors.white : const Color(0xFF0F172A);
-    final textSecondary = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
-    final activeBg = isDark ? const Color(0xFF1E2533) : const Color(0xFFF1F5F9);
+    final bg = isDark ? const Color(0xFF141414) : Colors.white;
+    final fg = isDark ? Colors.white : const Color(0xFF111111);
+    final sub = isDark ? const Color(0xFF9A9A9A) : const Color(0xFF666666);
+    final border = isDark ? const Color(0xFF282828) : const Color(0xFFE6E6E6);
+    final chipBg = isDark ? const Color(0xFF1F1F1F) : const Color(0xFFF3F3F3);
+    final title = widget.isUpload ? 'Upload speed limit' : 'Download speed limit';
+    final subtitle = widget.taskId == null
+        ? 'Universal limit for all downloads'
+        : (widget.isUpload ? 'Applies to this torrent' : 'Applies to this download');
+    final sliderIdx = _nearestStopIndex(_bytes);
 
-    return Dialog(
-      backgroundColor: bg,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadius.card * 2),
-        side: BorderSide(color: border),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.x4),
+    return SafeArea(
+      top: false,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: border),
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 14),
+                decoration: BoxDecoration(
+                  color: border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
             Row(
               children: [
-                Icon(PhosphorIcons.gauge, size: 22, color: textPrimary),
-                const SizedBox(width: AppSpacing.x2),
-                Text(
-                  'Speed Throttler',
-                  style: AppTypography.bodyMd.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: textPrimary,
+                Icon(
+                  widget.isUpload ? PhosphorIcons.arrowUp : PhosphorIcons.gauge,
+                  size: 18,
+                  color: fg,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: fg,
+                        ),
+                      ),
+                      Text(
+                        subtitle,
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 12,
+                          color: sub,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const Spacer(),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(PhosphorIcons.x, size: 18, color: textSecondary),
-                  onPressed: () => Navigator.of(context).pop(),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: chipBg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: border),
+                  ),
+                  child: Text(
+                    _formatLimit(_bytes),
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: fg,
+                    ),
+                  ),
                 ),
               ],
             ),
-            const SizedBox(height: 4),
-            Text(
-              'Throttle maximum download throughput rate',
-              style: AppTypography.bodySm.copyWith(color: textSecondary, fontSize: 11),
-            ),
-            const SizedBox(height: AppSpacing.x3),
-            Flexible(
-              child: ListView.separated(
-                shrinkWrap: true,
-                itemCount: _presets.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 6),
-                itemBuilder: (ctx, idx) {
-                  final preset = _presets[idx];
-                  final bytes = preset['bytes'] as int;
-                  final label = preset['label'] as String;
-                  final isSelected = currentLimitBytes == bytes;
-
-                  return Material(
-                    color: isSelected ? activeBg : Colors.transparent,
-                    borderRadius: BorderRadius.circular(AppRadius.card),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(AppRadius.card),
-                      onTap: () => _selectLimit(context, bytes),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(AppRadius.card),
-                          border: Border.all(
-                            color: isSelected ? textPrimary : border.withAlpha(80),
-                            width: isSelected ? 1.5 : 1,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              label,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                                color: textPrimary,
-                              ),
-                            ),
-                            if (isSelected)
-                              Icon(PhosphorIcons.check, size: 16, color: textPrimary),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
+            const SizedBox(height: 14),
+            SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                activeTrackColor: fg,
+                inactiveTrackColor: border,
+                thumbColor: fg,
+                overlayColor: fg.withValues(alpha: 0.12),
+                trackHeight: 4,
+              ),
+              child: Slider(
+                value: sliderIdx.toDouble(),
+                min: 0,
+                max: (_stops.length - 1).toDouble(),
+                divisions: _stops.length - 1,
+                onChanged: (val) {
+                  setState(() => _bytes = _stops[val.round()]);
                 },
               ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Unlimited', style: TextStyle(fontSize: 11, color: sub)),
+                  Text('50 MB/s', style: TextStyle(fontSize: 11, color: sub)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _presets.map((p) {
+                final selected = _bytes == p.bytes;
+                return InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => setState(() => _bytes = p.bytes),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: selected ? fg : chipBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: selected ? fg : border),
+                    ),
+                    child: Text(
+                      p.label,
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: selected ? bg : fg,
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: fg,
+                      side: BorderSide(color: border),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    child: const Text('Cancel'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _apply,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: fg,
+                      foregroundColor: bg,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    child: const Text('Apply'),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

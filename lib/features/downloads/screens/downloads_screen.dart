@@ -11,9 +11,11 @@ import '../services/download_service.dart';
 import '../utils/url_metadata_helper.dart';
 import '../widgets/add_download_dialog.dart';
 import '../widgets/delete_download_dialog.dart';
+import '../widgets/download_detail_components.dart';
 import '../widgets/download_speed_dial_fab.dart';
 import '../widgets/download_storage_card.dart';
 import '../widgets/download_task_card.dart';
+import '../widgets/speed_limit_dialog.dart';
 import 'direct_download_details_screen.dart';
 import 'torrent_details_screen.dart';
 
@@ -177,7 +179,29 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
         centerTitle: true,
         leading: Center(child: _buildCircleButton(PhosphorIcons.caretLeft, fgColor, isDark, () => context.canPop() ? context.pop() : context.go('/'))),
         title: Text('Downloads', style: AppTypography.bodyLg.copyWith(fontWeight: FontWeight.w700, fontSize: 18, color: fgColor)),
-        actions: [Center(child: Padding(padding: const EdgeInsets.only(right: AppSpacing.x4), child: _buildCircleButton(PhosphorIcons.dotsThreeVertical, fgColor, isDark, () {})))],
+        actions: [
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.x4),
+              child: DownloadDetailComponents.buildMenuCircleButton<String>(
+                icon: PhosphorIcons.dotsThreeVertical,
+                fg: fgColor,
+                isDark: isDark,
+                items: [
+                  PopupMenuItem(
+                    value: 'download_limit',
+                    child: Text('Download speed limit', style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600, color: fgColor)),
+                  ),
+                ],
+                onSelected: (_) async {
+                  final limits = await DownloadService().getGlobalSpeedLimits();
+                  if (!context.mounted) return;
+                  await SpeedLimitDialog.show(context, taskId: null, currentLimitBytes: limits.downloadBytesPerSec);
+                },
+              ),
+            ),
+          ),
+        ],
       ),
       body: Stack(
         children: [

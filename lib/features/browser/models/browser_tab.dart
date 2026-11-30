@@ -60,6 +60,7 @@ class BrowserTabSession {
   bool canGoForward = false;
   bool isBookmarked = false;
   bool isLoaded = false;
+  bool isDesktopMode = false;
 
   bool get isHome => url == 'Welcome to Dab Browser' || url == 'dab.app/home' || url.isEmpty;
 

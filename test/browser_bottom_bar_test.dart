@@ -95,5 +95,72 @@ void main() {
       await tester.pumpAndSettle();
       expect(selectedAction, BrowserMenuAction.settings);
     });
+
+    testWidgets('hides Desktop mode on Home and switches between Desktop mode and Mobile mode on webpages', (tester) async {
+      BrowserMenuAction? selectedAction;
+
+      // On Home page: Desktop/Mobile mode is hidden
+      await tester.pumpWidget(
+        buildTestableWidget(
+          BrowserBottomBar(
+            isHome: true,
+            isDesktopMode: false,
+            onShare: () {},
+            onHome: () {},
+            onOpenTabs: () {},
+            onMenuAction: (action) => selectedAction = action,
+          ),
+        ),
+      );
+      await tester.tap(find.text('Menu'));
+      await tester.pumpAndSettle();
+      expect(find.text('Desktop mode'), findsNothing);
+      expect(find.text('Mobile mode'), findsNothing);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // On webpage in mobile mode: shows "Desktop mode"
+      await tester.pumpWidget(
+        buildTestableWidget(
+          BrowserBottomBar(
+            isHome: false,
+            isDesktopMode: false,
+            onShare: () {},
+            onHome: () {},
+            onOpenTabs: () {},
+            onMenuAction: (action) => selectedAction = action,
+          ),
+        ),
+      );
+      await tester.tap(find.text('Menu'));
+      await tester.pumpAndSettle();
+      expect(find.text('Desktop mode'), findsOneWidget);
+      expect(find.text('Mobile mode'), findsNothing);
+      await tester.tap(find.text('Desktop mode'));
+      await tester.pumpAndSettle();
+      expect(selectedAction, BrowserMenuAction.desktopMode);
+
+      // On webpage in desktop mode: shows "Mobile mode"
+      selectedAction = null;
+      await tester.pumpWidget(
+        buildTestableWidget(
+          BrowserBottomBar(
+            isHome: false,
+            isDesktopMode: true,
+            onShare: () {},
+            onHome: () {},
+            onOpenTabs: () {},
+            onMenuAction: (action) => selectedAction = action,
+          ),
+        ),
+      );
+      await tester.tap(find.text('Menu'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mobile mode'), findsOneWidget);
+      expect(find.text('Desktop mode'), findsNothing);
+      await tester.tap(find.text('Mobile mode'));
+      await tester.pumpAndSettle();
+      expect(selectedAction, BrowserMenuAction.desktopMode);
+    });
   });
 }

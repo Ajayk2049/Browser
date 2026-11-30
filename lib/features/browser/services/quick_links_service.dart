@@ -33,6 +33,15 @@ class QuickLinksService extends ChangeNotifier {
             _quickLinks.add(QuickLink.fromJson(item));
           }
         }
+        final ids = _quickLinks.map((q) => q.id).toSet();
+        if (_quickLinks.length == 3 && ids.containsAll(const {'google', 'linear', 'figma'})) {
+          _quickLinks
+            ..clear()
+            ..addAll(QuickLink.defaults);
+          notifyListeners();
+          await _persist();
+          return;
+        }
         notifyListeners();
         return;
       }

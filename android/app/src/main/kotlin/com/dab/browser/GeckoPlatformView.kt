@@ -3,10 +3,12 @@ package com.dab.browser
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.autofill.AutofillManager
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -33,9 +35,10 @@ class GeckoPlatformView(
 
     private val geckoContext: Context = context
     private val geckoView = GeckoView(context)
+    private val isPrivateMode: Boolean = creationParams?.get("isPrivate") as? Boolean ?: false
     private val session = GeckoSession(
         GeckoSessionSettings.Builder()
-            .usePrivateMode(creationParams?.get("isPrivate") as? Boolean ?: false)
+            .usePrivateMode(isPrivateMode)
             .useTrackingProtection(true)
             .suspendMediaWhenInactive(true)
             .build()
@@ -48,16 +51,20 @@ class GeckoPlatformView(
     private var isTabActive: Boolean = creationParams?.get("isActive") as? Boolean ?: true
     /// App visibility state, independent from tab selection.
     private var isAppForeground: Boolean = true
+    private var isDesktopMode: Boolean = creationParams?.get("isDesktopMode") as? Boolean ?: false
     @Volatile private var needsSessionRecovery: Boolean = false
 
     init {
         channel.setMethodCallHandler(this)
-        geckoView.setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW)
-        geckoView.coverUntilFirstPaint(android.graphics.Color.TRANSPARENT)
+        geckoView.autofillEnabled = true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            geckoView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
+        }
         runtime = GeckoRuntimeProvider.get(context)
+        applyDesktopModeSettings()
         session.open(runtime!!)
         if (isTabActive) {
-            geckoView.setSession(session)
+            attachSessionIfNeeded()
         }
         ExtensionManager.attachSession(session)
         val effectiveActive = isTabActive && isAppForeground
@@ -83,6 +90,52 @@ class GeckoPlatformView(
         val initialUrl = creationParams?.get("initialUrl") as? String
         if (!initialUrl.isNullOrEmpty()) {
             session.loadUri(initialUrl)
+        }
+    }
+
+    private fun attachSessionIfNeeded() {
+        if (geckoView.session !== session) {
+            geckoView.setSession(session)
+        }
+        wrapPrivateAutofillDelegate()
+    }
+
+    private fun wrapPrivateAutofillDelegate() {
+        if (!isPrivateMode) return
+        val base = session.autofillDelegate ?: return
+        if (base is PrivateAutofillDelegate) return
+        session.autofillDelegate = PrivateAutofillDelegate(geckoContext, base)
+    }
+
+    private class PrivateAutofillDelegate(
+        private val context: Context,
+        private val delegate: Autofill.Delegate
+    ) : Autofill.Delegate {
+        override fun onSessionCommit(session: GeckoSession, node: Autofill.Node, data: Autofill.NodeData) {
+            // Never commit credentials to Android Autofill save prompts from Private tabs.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                try {
+                    context.getSystemService(AutofillManager::class.java)?.cancel()
+                } catch (_: Throwable) {}
+            }
+        }
+        override fun onNodeAdd(session: GeckoSession, node: Autofill.Node, data: Autofill.NodeData) = delegate.onNodeAdd(session, node, data)
+        override fun onNodeRemove(session: GeckoSession, node: Autofill.Node, data: Autofill.NodeData) = delegate.onNodeRemove(session, node, data)
+        override fun onNodeUpdate(session: GeckoSession, node: Autofill.Node, data: Autofill.NodeData) = delegate.onNodeUpdate(session, node, data)
+        override fun onNodeFocus(session: GeckoSession, node: Autofill.Node, data: Autofill.NodeData) = delegate.onNodeFocus(session, node, data)
+        override fun onNodeBlur(session: GeckoSession, node: Autofill.Node, data: Autofill.NodeData) = delegate.onNodeBlur(session, node, data)
+    }
+
+    private fun applyDesktopModeSettings() {
+        session.settings.userAgentMode = if (isDesktopMode) {
+            GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
+        } else {
+            GeckoSessionSettings.USER_AGENT_MODE_MOBILE
+        }
+        session.settings.viewportMode = if (isDesktopMode) {
+            GeckoSessionSettings.VIEWPORT_MODE_DESKTOP
+        } else {
+            GeckoSessionSettings.VIEWPORT_MODE_MOBILE
         }
     }
 
@@ -346,6 +399,7 @@ class GeckoPlatformView(
         if (session.isOpen) return true
         val rt = runtime ?: return false
         return try {
+            applyDesktopModeSettings()
             session.open(rt)
             ExtensionManager.attachSession(session)
             android.util.Log.d("NavPerf", "Session reopened after kill/crash")
@@ -381,6 +435,7 @@ class GeckoPlatformView(
             }
             if (geckoView.session !== session) {
                 geckoView.setSession(session)
+                wrapPrivateAutofillDelegate()
             }
             session.setActive(true)
             session.setPriorityHint(GeckoSession.PRIORITY_HIGH)
@@ -433,9 +488,7 @@ class GeckoPlatformView(
                     result.error("SESSION_CLOSED", "Unable to reopen GeckoSession", null)
                     return
                 }
-                if (geckoView.session !== session) {
-                    geckoView.setSession(session)
-                }
+                attachSessionIfNeeded()
                 if (isAppForeground) {
                     session.setActive(true)
                     session.setPriorityHint(GeckoSession.PRIORITY_HIGH)
@@ -453,9 +506,7 @@ class GeckoPlatformView(
                     result.error("SESSION_CLOSED", "Unable to reopen GeckoSession", null)
                     return
                 }
-                if (geckoView.session !== session) {
-                    geckoView.setSession(session)
-                }
+                attachSessionIfNeeded()
                 if (isAppForeground) {
                     session.setActive(true)
                     session.setPriorityHint(GeckoSession.PRIORITY_HIGH)
@@ -492,6 +543,15 @@ class GeckoPlatformView(
             "setFontSizeFactor" -> {
                 val factor = (call.argument<Number>("factor"))?.toFloat() ?: 1.0f
                 runtime?.settings?.fontSizeFactor = factor
+                result.success(true)
+            }
+            "setDesktopMode" -> {
+                val enabled = call.argument<Boolean>("enabled") ?: false
+                isDesktopMode = enabled
+                applyDesktopModeSettings()
+                if (session.isOpen) {
+                    session.reload(GeckoSession.LOAD_FLAGS_BYPASS_CACHE)
+                }
                 result.success(true)
             }
             "findInPage" -> {

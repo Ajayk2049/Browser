@@ -45,6 +45,7 @@ class BrowserTabViewport extends StatelessWidget {
         controller: tab.controller,
         isPrivate: tab.isPrivate,
         isActive: isActive,
+        isDesktopMode: tab.isDesktopMode,
         onPageStarted: (url) {
           tab..url = url..isLoading = true..error = null..pageError = null;
           if (isActive) onUrlChanged(url);

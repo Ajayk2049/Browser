@@ -61,6 +61,10 @@ class GeckoBrowserController {
     await _channel?.invokeMethod('setFontSizeFactor', {'factor': factor});
   }
 
+  Future<void> setDesktopMode(bool enabled) async {
+    await _channel?.invokeMethod('setDesktopMode', {'enabled': enabled});
+  }
+
   Future<void> findInPage(String text, {bool forward = true}) async {
     await _channel?.invokeMethod('findInPage', {'text': text, 'forward': forward});
   }
@@ -76,6 +80,7 @@ class GeckoBrowserView extends StatefulWidget {
   final GeckoBrowserController controller;
   final bool isPrivate;
   final bool isActive;
+  final bool isDesktopMode;
   final ValueChanged<String>? onPageStarted;
   final ValueChanged<bool>? onPageFinished;
   final ValueChanged<int>? onProgressChanged;
@@ -97,6 +102,7 @@ class GeckoBrowserView extends StatefulWidget {
     required this.controller,
     this.isPrivate = false,
     this.isActive = true,
+    this.isDesktopMode = false,
     this.onPageStarted,
     this.onPageFinished,
     this.onProgressChanged,
@@ -235,6 +241,7 @@ class _GeckoBrowserViewState extends State<GeckoBrowserView> with WidgetsBinding
       'fontSizeFactor': AppearanceSettingsService.instance.fontSizeFactor,
       'isPrivate': widget.isPrivate,
       'isActive': widget.isActive,
+      'isDesktopMode': widget.isDesktopMode,
     };
 
     return PlatformViewLink(

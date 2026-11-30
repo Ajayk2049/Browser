@@ -76,6 +76,34 @@ class DownloadDetailComponents {
         child: IconButton(padding: EdgeInsets.zero, icon: Icon(icon, size: 20, color: fg), onPressed: onTap),
       );
 
+  static Widget buildMenuCircleButton<T>({
+    required IconData icon,
+    required Color fg,
+    required bool isDark,
+    required List<PopupMenuEntry<T>> items,
+    required ValueChanged<T> onSelected,
+  }) =>
+      Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF131722) : Colors.white,
+          shape: BoxShape.circle,
+          border: Border.all(color: isDark ? const Color(0xFF1E293B) : const Color(0xFFEDF0F5)),
+        ),
+        child: PopupMenuButton<T>(
+          padding: EdgeInsets.zero,
+          color: isDark ? const Color(0xFF131722) : Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: isDark ? const Color(0xFF1E293B) : const Color(0xFFEDF0F5)),
+          ),
+          icon: Icon(icon, size: 20, color: fg),
+          onSelected: onSelected,
+          itemBuilder: (_) => items,
+        ),
+      );
+
   static Widget buildBottomActionBar({
     required BuildContext context,
     required Color scaffoldBg,

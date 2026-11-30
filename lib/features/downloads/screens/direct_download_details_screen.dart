@@ -95,7 +95,18 @@ class _DirectDownloadDetailsScreenState extends State<DirectDownloadDetailsScree
               children: [
                 DownloadDetailComponents.buildCircleButton(PhosphorIcons.caretLeft, fgColor, isDark, () => Navigator.of(context).maybePop()),
                 Expanded(child: Center(child: Text('Direct Download', style: TextStyle(fontFamily: 'Inter', fontSize: 17, fontWeight: FontWeight.w600, color: fgColor)))),
-                DownloadDetailComponents.buildCircleButton(PhosphorIcons.dotsThreeVertical, fgColor, isDark, () {}),
+                DownloadDetailComponents.buildMenuCircleButton<String>(
+                  icon: PhosphorIcons.dotsThreeVertical,
+                  fg: fgColor,
+                  isDark: isDark,
+                  items: [
+                    PopupMenuItem(
+                      value: 'download_limit',
+                      child: Text('Download speed limit', style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600, color: fgColor)),
+                    ),
+                  ],
+                  onSelected: (_) => _openSpeedLimitDialog(),
+                ),
               ],
             ),
           ),
@@ -171,7 +182,7 @@ class _DirectDownloadDetailsScreenState extends State<DirectDownloadDetailsScree
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(_task.progressPercentage, style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w700, color: fgColor)),
-              Text(isDone ? 'Completed' : '${_task.etaFormatted} left • ${_task.speedFormatted}', style: TextStyle(fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.w500, color: subColor)),
+              Text(isDone ? 'Completed in ${_task.elapsedFormatted}' : '${_task.etaFormatted} left • ${_task.speedFormatted}', style: TextStyle(fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.w500, color: subColor)),
             ],
           ),
           const SizedBox(height: 8.0),
@@ -187,11 +198,11 @@ class _DirectDownloadDetailsScreenState extends State<DirectDownloadDetailsScree
           const SizedBox(height: 16.0),
           Row(
             children: [
-              DownloadDetailComponents.buildStatBox('SPEED', isDone ? '0 B/s' : _task.speedFormatted, fgColor, subColor, isDark, _openSpeedLimitDialog),
+              DownloadDetailComponents.buildStatBox(isDone ? 'AVG SPEED' : 'SPEED', isDone ? _task.avgSpeedFormatted : _task.speedFormatted, fgColor, subColor, isDark),
               const SizedBox(width: 8.0),
               DownloadDetailComponents.buildStatBox('THREADS', '${_task.segmentsCount}', fgColor, subColor, isDark),
               const SizedBox(width: 8.0),
-              DownloadDetailComponents.buildStatBox('ETA', isDone ? 'Done' : _task.etaFormatted, fgColor, subColor, isDark),
+              DownloadDetailComponents.buildStatBox(isDone ? 'TIME TAKEN' : 'ETA', isDone ? _task.elapsedFormatted : _task.etaFormatted, fgColor, subColor, isDark),
             ],
           ),
         ],
@@ -200,9 +211,6 @@ class _DirectDownloadDetailsScreenState extends State<DirectDownloadDetailsScree
   }
 
   Widget _buildFileDetailsCard(Color cardBg, Color borderColor, Color fgColor, Color subColor) {
-    final limitStr = _task.speedLimitBytesPerSec > 0
-        ? '${(_task.speedLimitBytesPerSec / (1024 * 1024)).toStringAsFixed(1)} MB/s'
-        : 'Unlimited • Tap to limit';
     return Container(
       decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(16.0), border: Border.all(color: borderColor)),
       child: Column(
@@ -210,11 +218,6 @@ class _DirectDownloadDetailsScreenState extends State<DirectDownloadDetailsScree
           DownloadDetailComponents.buildDetailRow('Downloaded', '${_task.downloadedSizeFormatted} of ${_task.fileSizeFormatted}', fgColor, subColor),
           DownloadDetailComponents.buildDivider(borderColor),
           DownloadDetailComponents.buildDetailRow('Saved to', _task.destinationPath.isNotEmpty ? _task.destinationPath : '/storage/emulated/0/Download', fgColor, subColor, isPath: true),
-          DownloadDetailComponents.buildDivider(borderColor),
-          InkWell(
-            onTap: _openSpeedLimitDialog,
-            child: DownloadDetailComponents.buildDetailRow('Speed limit', limitStr, fgColor, subColor),
-          ),
           DownloadDetailComponents.buildDivider(borderColor),
           DownloadDetailComponents.buildDetailRow('Added', _task.dateLabel ?? 'Today', fgColor, subColor),
           DownloadDetailComponents.buildDivider(borderColor),

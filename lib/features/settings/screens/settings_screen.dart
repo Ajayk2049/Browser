@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../services/appearance_settings_service.dart';
@@ -7,8 +8,68 @@ import '../widgets/settings_group_card.dart';
 
 /// Redesigned Settings screen matching Figma mockups (Light 426 / Dark 319).
 /// Complies with rules.md §13, §29.2 (< 300 lines).
-class SettingsScreen extends StatelessWidget {
+class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObserver {
+  static const MethodChannel _channel = MethodChannel('com.dab/downloader');
+  bool _autofillSupported = true;
+  bool _autofillEnabled = false;
+  String _autofillServiceName = '';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refreshAutofillStatus();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshAutofillStatus();
+    }
+  }
+
+  Future<void> _refreshAutofillStatus() async {
+    try {
+      final res = await _channel.invokeMapMethod<String, dynamic>('getAutofillStatus');
+      if (!mounted || res == null) return;
+      setState(() {
+        _autofillSupported = res['supported'] as bool? ?? false;
+        _autofillEnabled = res['enabled'] as bool? ?? false;
+        _autofillServiceName = (res['serviceName'] as String? ?? '').trim();
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _openAutofillSettings() async {
+    try {
+      await _channel.invokeMethod('openAutofillSettings');
+    } catch (_) {
+      if (mounted) _showNotice(context, 'Open Android Settings → Passwords & accounts to configure Autofill');
+    }
+  }
+
+  String get _autofillSubtitle {
+    if (!_autofillSupported) return 'Not supported on this Android version';
+    if (_autofillEnabled) {
+      return _autofillServiceName.isNotEmpty
+          ? 'Active: $_autofillServiceName • Tap to change'
+          : 'Android Autofill is active • Tap to change';
+    }
+    return 'Tap to choose a password manager (Google, Bitwarden, etc.)';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -83,6 +144,13 @@ class SettingsScreen extends StatelessWidget {
               _buildSectionHeader('EXTENSIONS & DATA', headerColor),
               SettingsGroupCard(
                 items: [
+                  SettingsRowItem(
+                    icon: PhosphorIcons.key,
+                    title: 'Passwords & Autofill',
+                    subtitle: _autofillSubtitle,
+                    trailing: _buildChevron(isDark),
+                    onTap: _autofillSupported ? _openAutofillSettings : null,
+                  ),
                   SettingsRowItem(
                     icon: PhosphorIcons.puzzlePiece,
                     title: 'Extensions',
@@ -170,31 +238,20 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildChevron(bool isDark) {
-    return Icon(
-      PhosphorIcons.caretRight,
-      size: 18.0,
-      color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
-    );
-  }
+  Widget _buildChevron(bool isDark) => Icon(
+        PhosphorIcons.caretRight,
+        size: 18.0,
+        color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
+      );
 
-  Widget _buildValueWithChevron(String value, bool isDark) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          value,
-          style: const TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 13.0,
-            color: Color(0xFF64748B),
-          ),
-        ),
-        const SizedBox(width: 4.0),
-        _buildChevron(isDark),
-      ],
-    );
-  }
+  Widget _buildValueWithChevron(String value, bool isDark) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(value, style: const TextStyle(fontFamily: 'Inter', fontSize: 13.0, color: Color(0xFF64748B))),
+          const SizedBox(width: 4.0),
+          _buildChevron(isDark),
+        ],
+      );
 
   Widget _buildBadge(String label, bool isDark) {
     final bg = isDark ? const Color(0xFF1E2433) : const Color(0xFFF1F5F9);
@@ -203,36 +260,16 @@ class SettingsScreen extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 3.0),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(6.0),
-        border: Border.all(color: border, width: 1.0),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontFamily: 'Inter',
-          fontSize: 11.0,
-          fontWeight: FontWeight.w500,
-          color: textCol,
-        ),
-      ),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6.0), border: Border.all(color: border, width: 1.0)),
+      child: Text(label, style: TextStyle(fontFamily: 'Inter', fontSize: 11.0, fontWeight: FontWeight.w500, color: textCol)),
     );
   }
 
   void _showNotice(BuildContext context, String text) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(text),
-          duration: const Duration(seconds: 2),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      ..showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 2), behavior: SnackBarBehavior.floating));
   }
 
-  void _showSearchHint(BuildContext context) {
-    _showNotice(context, 'Type in the omnibox to search or filter settings');
-  }
+  void _showSearchHint(BuildContext context) => _showNotice(context, 'Type in the omnibox to search or filter settings');
 }

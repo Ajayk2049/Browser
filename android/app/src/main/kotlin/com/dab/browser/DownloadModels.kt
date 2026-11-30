@@ -33,6 +33,10 @@ data class DownloadTask(
     @Volatile var downloadedBytes: Long = 0L,
     @Volatile var speedBytesPerSec: Long = 0L,
     @Volatile var speedLimitBytesPerSec: Long = 0L,
+    @Volatile var uploadSpeedBytesPerSec: Long = 0L,
+    @Volatile var uploadLimitBytesPerSec: Long = 0L,
+    @Volatile var elapsedMs: Long = 0L,
+    @Volatile var activeStartMs: Long = 0L,
     @Volatile var status: DownloadStatus = DownloadStatus.PENDING,
     @Volatile var errorMessage: String? = null,
     val isTorrent: Boolean = false,
@@ -54,6 +58,12 @@ data class DownloadTask(
             (totalBytes - downloadedBytes) / speedBytesPerSec
         } else 0L
 
+    val currentElapsedSeconds: Long
+        get() {
+            val live = if (activeStartMs > 0L) (System.currentTimeMillis() - activeStartMs).coerceAtLeast(0L) else 0L
+            return ((elapsedMs + live) / 1000L).coerceAtLeast(0L)
+        }
+
     fun toMap(): Map<String, Any?> {
         val segmentList = synchronized(segments) {
             segments.map { seg ->
@@ -71,6 +81,9 @@ data class DownloadTask(
             "downloadedBytes" to downloadedBytes,
             "speedBytesPerSec" to speedBytesPerSec,
             "speedLimitBytesPerSec" to speedLimitBytesPerSec,
+            "uploadSpeedBytesPerSec" to uploadSpeedBytesPerSec,
+            "uploadLimitBytesPerSec" to uploadLimitBytesPerSec,
+            "elapsedSeconds" to currentElapsedSeconds,
             "progress" to progress,
             "etaSeconds" to etaSeconds,
             "status" to status.name.lowercase(),

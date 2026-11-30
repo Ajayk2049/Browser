@@ -125,7 +125,8 @@ class QuickLink {
 
   static const List<QuickLink> defaults = [
     QuickLink(id: 'google', title: 'Google', url: 'https://www.google.com', letter: 'G'),
-    QuickLink(id: 'linear', title: 'Linear', url: 'https://linear.app', letter: 'L'),
-    QuickLink(id: 'figma', title: 'Figma', url: 'https://www.figma.com', letter: 'F'),
+    QuickLink(id: 'youtube', title: 'YouTube', url: 'https://www.youtube.com', letter: 'Y'),
+    QuickLink(id: 'facebook', title: 'Facebook', url: 'https://www.facebook.com', letter: 'F'),
+    QuickLink(id: 'reddit', title: 'Reddit', url: 'https://www.reddit.com', letter: 'R'),
   ];
 }

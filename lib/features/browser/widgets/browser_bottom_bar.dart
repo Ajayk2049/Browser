@@ -23,6 +23,7 @@ class BrowserBottomBar extends StatelessWidget {
   final VoidCallback? onMenu;
   final bool isPrivate;
   final bool isAppFullScreen;
+  final bool isDesktopMode;
 
   const BrowserBottomBar({
     super.key,
@@ -40,6 +41,7 @@ class BrowserBottomBar extends StatelessWidget {
     this.onMenu,
     this.isPrivate = false,
     this.isAppFullScreen = false,
+    this.isDesktopMode = false,
   });
 
   @override
@@ -119,6 +121,8 @@ class BrowserBottomBar extends StatelessWidget {
                         onSelected: onMenuAction!,
                         canGoForward: canGoForward,
                         isAppFullScreen: isAppFullScreen,
+                        isHome: isHome,
+                        isDesktopMode: isDesktopMode,
                         child: _BarItem(
                           icon: PhosphorIcons.list,
                           label: 'Menu',

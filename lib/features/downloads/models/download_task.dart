@@ -12,7 +12,7 @@ enum DownloadStatus {
 /// Complies with rules.md §29.1 and §29.2 (< 200 lines).
 class DownloadTask {
   final String id, url, destinationPath;
-  final int segmentsCount, totalBytes, downloadedBytes, speedBytesPerSec, speedLimitBytesPerSec, etaSeconds, seeders, leechers, audioBytes;
+  final int segmentsCount, totalBytes, downloadedBytes, speedBytesPerSec, speedLimitBytesPerSec, uploadSpeedBytesPerSec, uploadLimitBytesPerSec, etaSeconds, elapsedSeconds, seeders, leechers, audioBytes;
   final double progress;
   final DownloadStatus status;
   final String? errorMessage, dateLabel, finalUrl, audioUrl, referer;
@@ -28,9 +28,12 @@ class DownloadTask {
     this.downloadedBytes = 0,
     this.speedBytesPerSec = 0,
     this.speedLimitBytesPerSec = 0,
+    this.uploadSpeedBytesPerSec = 0,
+    this.uploadLimitBytesPerSec = 0,
     this.audioBytes = 0,
     this.progress = 0.0,
     this.etaSeconds = 0,
+    this.elapsedSeconds = 0,
     this.status = DownloadStatus.pending,
     this.errorMessage,
     this.isTorrent = false,
@@ -43,17 +46,26 @@ class DownloadTask {
     this.segmentProgresses,
   });
 
-  String get speedFormatted {
-    if (speedBytesPerSec >= 1024 * 1024) return '${(speedBytesPerSec / (1024 * 1024)).toStringAsFixed(1)} MB/s';
-    if (speedBytesPerSec >= 1024) return '${(speedBytesPerSec / 1024).toStringAsFixed(1)} KB/s';
-    return '$speedBytesPerSec B/s';
+  static String formatSpeed(int bps) {
+    if (bps >= 1024 * 1024) return '${(bps / (1024 * 1024)).toStringAsFixed(1)} MB/s';
+    if (bps >= 1024) return '${(bps / 1024).toStringAsFixed(1)} KB/s';
+    return '$bps B/s';
   }
 
-  String get etaFormatted {
-    if (etaSeconds <= 0) return '--';
-    if (etaSeconds >= 3600) return '${etaSeconds ~/ 3600}h ${(etaSeconds % 3600) ~/ 60}m';
-    if (etaSeconds >= 60) return '${etaSeconds ~/ 60}m ${etaSeconds % 60}s';
-    return '${etaSeconds}s';
+  static String formatDuration(int sec) {
+    if (sec <= 0) return '--';
+    if (sec >= 3600) return '${sec ~/ 3600}h ${(sec % 3600) ~/ 60}m';
+    if (sec >= 60) return '${sec ~/ 60}m ${sec % 60}s';
+    return '${sec}s';
+  }
+
+  String get speedFormatted => formatSpeed(speedBytesPerSec);
+  String get uploadSpeedFormatted => formatSpeed(uploadSpeedBytesPerSec);
+  String get etaFormatted => formatDuration(etaSeconds);
+  String get elapsedFormatted => formatDuration(elapsedSeconds);
+  String get avgSpeedFormatted {
+    final bytes = downloadedBytes > 0 ? downloadedBytes : (totalBytes > 0 ? totalBytes : 0);
+    return (elapsedSeconds <= 0 || bytes <= 0) ? '--' : formatSpeed(bytes ~/ elapsedSeconds);
   }
 
   String get fileSizeFormatted {
@@ -97,8 +109,11 @@ class DownloadTask {
       downloadedBytes: (map['downloadedBytes'] as num?)?.toInt() ?? 0,
       speedBytesPerSec: (map['speedBytesPerSec'] as num?)?.toInt() ?? 0,
       speedLimitBytesPerSec: (map['speedLimitBytesPerSec'] as num?)?.toInt() ?? 0,
+      uploadSpeedBytesPerSec: (map['uploadSpeedBytesPerSec'] as num?)?.toInt() ?? 0,
+      uploadLimitBytesPerSec: (map['uploadLimitBytesPerSec'] as num?)?.toInt() ?? 0,
       progress: (map['progress'] as num?)?.toDouble() ?? 0.0,
       etaSeconds: (map['etaSeconds'] as num?)?.toInt() ?? 0,
+      elapsedSeconds: (map['elapsedSeconds'] as num?)?.toInt() ?? 0,
       status: DownloadStatus.fromString(map['status'] as String?),
       errorMessage: map['errorMessage'] as String?,
       isTorrent: map['isTorrent'] as bool? ?? false,
@@ -122,9 +137,12 @@ class DownloadTask {
         'downloadedBytes': downloadedBytes,
         'speedBytesPerSec': speedBytesPerSec,
         'speedLimitBytesPerSec': speedLimitBytesPerSec,
+        'uploadSpeedBytesPerSec': uploadSpeedBytesPerSec,
+        'uploadLimitBytesPerSec': uploadLimitBytesPerSec,
         'audioBytes': audioBytes,
         'progress': progress,
         'etaSeconds': etaSeconds,
+        'elapsedSeconds': elapsedSeconds,
         'status': status.name,
         'errorMessage': errorMessage,
         'isTorrent': isTorrent,
@@ -146,9 +164,12 @@ class DownloadTask {
     int? downloadedBytes,
     int? speedBytesPerSec,
     int? speedLimitBytesPerSec,
+    int? uploadSpeedBytesPerSec,
+    int? uploadLimitBytesPerSec,
     int? audioBytes,
     double? progress,
     int? etaSeconds,
+    int? elapsedSeconds,
     DownloadStatus? status,
     String? errorMessage,
     bool? isTorrent,
@@ -172,9 +193,12 @@ class DownloadTask {
       downloadedBytes: dBytes,
       speedBytesPerSec: speedBytesPerSec ?? this.speedBytesPerSec,
       speedLimitBytesPerSec: speedLimitBytesPerSec ?? this.speedLimitBytesPerSec,
+      uploadSpeedBytesPerSec: uploadSpeedBytesPerSec ?? this.uploadSpeedBytesPerSec,
+      uploadLimitBytesPerSec: uploadLimitBytesPerSec ?? this.uploadLimitBytesPerSec,
       audioBytes: audioBytes ?? this.audioBytes,
       progress: prog,
       etaSeconds: etaSeconds ?? this.etaSeconds,
+      elapsedSeconds: elapsedSeconds ?? this.elapsedSeconds,
       status: status ?? this.status,
       errorMessage: errorMessage ?? this.errorMessage,
       isTorrent: isTorrent ?? this.isTorrent,

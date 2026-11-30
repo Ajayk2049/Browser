@@ -9,6 +9,7 @@ import '../../../theme/tokens/app_typography.dart';
 enum BrowserMenuAction {
   forward(PhosphorIcons.arrowRight, 'Forward'),
   findInPage(PhosphorIcons.magnifyingGlassPlus, 'Find in page'),
+  desktopMode(PhosphorIcons.desktop, 'Desktop mode'),
   fullScreen(PhosphorIcons.arrowsOut, 'Full screen'),
   history(PhosphorIcons.clockCounterClockwise, 'History'),
   bookmarks(PhosphorIcons.bookmarksSimple, 'Bookmarks'),
@@ -28,6 +29,8 @@ class BrowserMenuPopup extends StatelessWidget {
   final Widget child;
   final bool canGoForward;
   final bool isAppFullScreen;
+  final bool isHome;
+  final bool isDesktopMode;
 
   const BrowserMenuPopup({
     super.key,
@@ -35,6 +38,8 @@ class BrowserMenuPopup extends StatelessWidget {
     required this.child,
     this.canGoForward = false,
     this.isAppFullScreen = false,
+    this.isHome = false,
+    this.isDesktopMode = false,
   });
 
   /// Opens the animated browser menu floating directly above the Menu button.
@@ -43,6 +48,8 @@ class BrowserMenuPopup extends StatelessWidget {
     required ValueChanged<BrowserMenuAction> onSelected,
     bool canGoForward = false,
     bool isAppFullScreen = false,
+    bool isHome = false,
+    bool isDesktopMode = false,
   }) {
     final renderBox = context.findRenderObject() as RenderBox?;
     final size = MediaQuery.sizeOf(context);
@@ -57,6 +64,8 @@ class BrowserMenuPopup extends StatelessWidget {
         onSelected: onSelected,
         canGoForward: canGoForward,
         isAppFullScreen: isAppFullScreen,
+        isHome: isHome,
+        isDesktopMode: isDesktopMode,
         isDark: theme.brightness == Brightness.dark,
         colorScheme: theme.colorScheme,
       ),
@@ -73,6 +82,8 @@ class BrowserMenuPopup extends StatelessWidget {
           onSelected: onSelected,
           canGoForward: canGoForward,
           isAppFullScreen: isAppFullScreen,
+          isHome: isHome,
+          isDesktopMode: isDesktopMode,
         ),
         child: child,
       ),
@@ -85,6 +96,8 @@ class _BrowserMenuRoute extends PopupRoute<BrowserMenuAction> {
   final ValueChanged<BrowserMenuAction> onSelected;
   final bool canGoForward;
   final bool isAppFullScreen;
+  final bool isHome;
+  final bool isDesktopMode;
   final bool isDark;
   final ColorScheme colorScheme;
 
@@ -93,6 +106,8 @@ class _BrowserMenuRoute extends PopupRoute<BrowserMenuAction> {
     required this.onSelected,
     required this.canGoForward,
     required this.isAppFullScreen,
+    required this.isHome,
+    required this.isDesktopMode,
     required this.isDark,
     required this.colorScheme,
   });
@@ -159,6 +174,8 @@ class _BrowserMenuRoute extends PopupRoute<BrowserMenuAction> {
             colorScheme: colorScheme,
             canGoForward: canGoForward,
             isAppFullScreen: isAppFullScreen,
+            isHome: isHome,
+            isDesktopMode: isDesktopMode,
             onAction: (a) {
               Navigator.of(context).pop();
               onSelected(a);
@@ -175,6 +192,8 @@ class _BrowserMenuCard extends StatelessWidget {
   final ColorScheme colorScheme;
   final bool canGoForward;
   final bool isAppFullScreen;
+  final bool isHome;
+  final bool isDesktopMode;
   final ValueChanged<BrowserMenuAction> onAction;
 
   const _BrowserMenuCard({
@@ -182,6 +201,8 @@ class _BrowserMenuCard extends StatelessWidget {
     required this.colorScheme,
     required this.canGoForward,
     required this.isAppFullScreen,
+    required this.isHome,
+    required this.isDesktopMode,
     required this.onAction,
   });
 
@@ -206,6 +227,7 @@ class _BrowserMenuCard extends StatelessWidget {
           children: [
             _buildItem(BrowserMenuAction.forward, enabled: canGoForward),
             _buildItem(BrowserMenuAction.findInPage),
+            if (!isHome) _buildItem(BrowserMenuAction.desktopMode),
             _buildItem(BrowserMenuAction.fullScreen),
             Divider(height: 1, thickness: 1, color: border),
             for (final a in const [
@@ -226,8 +248,13 @@ class _BrowserMenuCard extends StatelessWidget {
     final iconColor = enabled ? colorScheme.onSurfaceVariant : colorScheme.onSurface.withValues(alpha: 0.3);
     final textColor = enabled ? colorScheme.onSurface : colorScheme.onSurface.withValues(alpha: 0.35);
     final isFullScreenAction = action == BrowserMenuAction.fullScreen;
-    final label = isFullScreenAction && isAppFullScreen ? 'Exit full screen' : action.label;
-    final icon = isFullScreenAction && isAppFullScreen ? PhosphorIcons.arrowsIn : action.icon;
+    final isDesktopAction = action == BrowserMenuAction.desktopMode;
+    final label = isFullScreenAction && isAppFullScreen
+        ? 'Exit full screen'
+        : (isDesktopAction && isDesktopMode ? 'Mobile mode' : action.label);
+    final icon = isFullScreenAction && isAppFullScreen
+        ? PhosphorIcons.arrowsIn
+        : (isDesktopAction && isDesktopMode ? PhosphorIcons.deviceMobile : action.icon);
     return InkWell(
       onTap: enabled ? () => onAction(action) : null,
       child: SizedBox(

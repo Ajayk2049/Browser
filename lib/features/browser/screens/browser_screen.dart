@@ -388,13 +388,21 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   Future<void> _openSettings() async { final u = await _pushPausedRoute<String>('/settings'); if (u != null && u.isNotEmpty) _handleSubmit(u); }
   Future<void> _openDownloads() async => _pushPausedRoute<void>('/downloads');
 
+  void _toggleDesktopMode() {
+    if (_activeTab.isHome) return;
+    final next = !_activeTab.isDesktopMode;
+    setState(() => _activeTab.isDesktopMode = next);
+    _activeTab.controller.setDesktopMode(next);
+  }
+
   void _handleMenuAction(BrowserMenuAction action) {
     if (action == BrowserMenuAction.forward) {
       if (_activeTab.canGoForward) _activeTab.controller.goForward();
     } else if (action == BrowserMenuAction.findInPage) {
       if (_activeTab.isHome) ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(const SnackBar(content: Text('Open a webpage to find text'), behavior: SnackBarBehavior.floating, duration: Duration(seconds: 2)));
       else setState(() { _isFindInPageVisible = true; _findCurrent = 0; _findTotal = 0; });
-    } else if (action == BrowserMenuAction.fullScreen) _toggleAppFullScreen();
+    } else if (action == BrowserMenuAction.desktopMode) _toggleDesktopMode();
+    else if (action == BrowserMenuAction.fullScreen) _toggleAppFullScreen();
     else if (action == BrowserMenuAction.settings) _openSettings();
     else if (action == BrowserMenuAction.downloadManager) _openDownloads();
     else if (action == BrowserMenuAction.bookmarks) _openBookmarks();
@@ -634,6 +642,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                 isHome: _activeTab.isHome, onHome: _loadHome, onDownloads: _openDownloads,
                 tabCount: _activeTabs.where((t) => !t.isHome).length,
                 isPrivate: _isPrivateMode, isAppFullScreen: _isAppFullScreen,
+                isDesktopMode: _activeTab.isDesktopMode,
                 onOpenTabs: _openTabsSheet, onNewTab: () => _newTab(), onMenuAction: _handleMenuAction,
               ),
       ),

@@ -31,9 +31,17 @@ class TorrentEngine(
         val exactSize: Long = -1L
     )
 
+    private fun markActiveStarted() { if (task.activeStartMs == 0L) task.activeStartMs = System.currentTimeMillis() }
+    private fun commitActiveElapsed() {
+        if (task.activeStartMs > 0L) {
+            task.elapsedMs += (System.currentTimeMillis() - task.activeStartMs).coerceAtLeast(0L)
+            task.activeStartMs = 0L
+        }
+    }
+
     fun start() {
         if (task.status == DownloadStatus.DOWNLOADING) return
-        isPaused.set(false); isCanceled.set(false)
+        isPaused.set(false); isCanceled.set(false); markActiveStarted()
         task.status = DownloadStatus.CONNECTING; onProgressUpdate(task)
 
         torrentJob = scope.launch {
@@ -41,9 +49,11 @@ class TorrentEngine(
                 executeTorrent()
             } catch (_: CancellationException) {
             } catch (e: Exception) {
+                commitActiveElapsed()
                 task.status = DownloadStatus.FAILED
                 task.errorMessage = e.message ?: "Torrent error"
                 task.speedBytesPerSec = 0L
+                task.uploadSpeedBytesPerSec = 0L
                 onProgressUpdate(task)
             }
         }
@@ -51,17 +61,19 @@ class TorrentEngine(
 
     fun pause() {
         isPaused.set(true); handle?.pause(); torrentJob?.cancel()
-        task.status = DownloadStatus.PAUSED; task.speedBytesPerSec = 0L
+        commitActiveElapsed()
+        task.status = DownloadStatus.PAUSED; task.speedBytesPerSec = 0L; task.uploadSpeedBytesPerSec = 0L
         onProgressUpdate(task)
     }
 
     fun cancel() {
         isCanceled.set(true); torrentJob?.cancel()
+        commitActiveElapsed()
         val h = handle
         if (h != null && h.isValid) {
             try { TorrentSessionManager.session.remove(h) } catch (_: Exception) {}
         }
-        task.status = DownloadStatus.CANCELED; task.speedBytesPerSec = 0L
+        task.status = DownloadStatus.CANCELED; task.speedBytesPerSec = 0L; task.uploadSpeedBytesPerSec = 0L
         try {
             val dest = File(task.destinationPath)
             if (dest.exists()) dest.deleteRecursively()
@@ -72,10 +84,16 @@ class TorrentEngine(
     }
 
     fun setSpeedLimit(bytesPerSec: Long) {
-        task.speedLimitBytesPerSec = bytesPerSec
         val h = handle
         if (h != null && h.isValid) {
             try { h.setDownloadLimit(if (bytesPerSec > 0) bytesPerSec.toInt() else 0) } catch (_: Exception) {}
+        }
+    }
+
+    fun setUploadLimit(bytesPerSec: Long) {
+        val h = handle
+        if (h != null && h.isValid) {
+            try { h.setUploadLimit(if (bytesPerSec > 0) bytesPerSec.toInt() else 0) } catch (_: Exception) {}
         }
     }
 
@@ -117,8 +135,13 @@ class TorrentEngine(
 
         if (th == null || !th.isValid) throw Exception("Failed to start torrent session for magnet")
         handle = th
-        if (task.speedLimitBytesPerSec > 0) {
-            try { th.setDownloadLimit(task.speedLimitBytesPerSec.toInt()) } catch (_: Exception) {}
+        val dlLimit = if (task.speedLimitBytesPerSec > 0) task.speedLimitBytesPerSec else DownloadService.globalSpeedLimitBytesPerSec
+        val ulLimit = if (task.uploadLimitBytesPerSec > 0) task.uploadLimitBytesPerSec else DownloadService.globalUploadLimitBytesPerSec
+        if (dlLimit > 0) {
+            try { th.setDownloadLimit(dlLimit.toInt()) } catch (_: Exception) {}
+        }
+        if (ulLimit > 0) {
+            try { th.setUploadLimit(ulLimit.toInt()) } catch (_: Exception) {}
         }
         th.resume()
 
@@ -150,6 +173,7 @@ class TorrentEngine(
             val done = status.totalDone()
             task.downloadedBytes = done
             task.speedBytesPerSec = status.downloadRate().toLong().coerceAtLeast(0L)
+            task.uploadSpeedBytesPerSec = status.uploadRate().toLong().coerceAtLeast(0L)
 
             val state = status.state()
             if (state == TorrentStatus.State.DOWNLOADING || state == TorrentStatus.State.DOWNLOADING_METADATA) {
@@ -161,6 +185,7 @@ class TorrentEngine(
             val isDone = status.isFinished || state == TorrentStatus.State.FINISHED || state == TorrentStatus.State.SEEDING || (task.totalBytes > 0 && done >= task.totalBytes)
             if (isDone) {
                 completed = true
+                commitActiveElapsed()
                 task.status = DownloadStatus.COMPLETED
                 task.speedBytesPerSec = 0L
                 if (task.totalBytes > 0) task.downloadedBytes = task.totalBytes

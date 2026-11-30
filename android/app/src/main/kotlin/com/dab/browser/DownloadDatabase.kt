@@ -5,7 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-class DownloadDatabase(context: Context) : SQLiteOpenHelper(context, "downloads.db", null, 4) {
+class DownloadDatabase(context: Context) : SQLiteOpenHelper(context, "downloads.db", null, 5) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""
@@ -17,6 +17,8 @@ class DownloadDatabase(context: Context) : SQLiteOpenHelper(context, "downloads.
                 total_bytes INTEGER NOT NULL,
                 downloaded_bytes INTEGER NOT NULL,
                 speed_limit INTEGER NOT NULL,
+                upload_limit INTEGER NOT NULL DEFAULT 0,
+                elapsed_ms INTEGER NOT NULL DEFAULT 0,
                 status TEXT NOT NULL,
                 error_message TEXT,
                 final_url TEXT,
@@ -53,10 +55,15 @@ class DownloadDatabase(context: Context) : SQLiteOpenHelper(context, "downloads.
         if (oldVersion < 4) {
             try { db.execSQL("ALTER TABLE tasks ADD COLUMN request_headers TEXT") } catch (_: Exception) {}
         }
+        if (oldVersion < 5) {
+            try { db.execSQL("ALTER TABLE tasks ADD COLUMN upload_limit INTEGER NOT NULL DEFAULT 0") } catch (_: Exception) {}
+            try { db.execSQL("ALTER TABLE tasks ADD COLUMN elapsed_ms INTEGER NOT NULL DEFAULT 0") } catch (_: Exception) {}
+        }
     }
 
     @Synchronized
     fun upsertTask(task: DownloadTask) {
+        val liveElapsed = if (task.activeStartMs > 0L) (System.currentTimeMillis() - task.activeStartMs).coerceAtLeast(0L) else 0L
         val db = writableDatabase
         val cv = ContentValues().apply {
             put("id", task.id)
@@ -66,6 +73,8 @@ class DownloadDatabase(context: Context) : SQLiteOpenHelper(context, "downloads.
             put("total_bytes", task.totalBytes)
             put("downloaded_bytes", task.downloadedBytes)
             put("speed_limit", task.speedLimitBytesPerSec)
+            put("upload_limit", task.uploadLimitBytesPerSec)
+            put("elapsed_ms", task.elapsedMs + liveElapsed)
             put("status", task.status.name)
             put("error_message", task.errorMessage)
             put("final_url", task.finalUrl)
@@ -113,6 +122,8 @@ class DownloadDatabase(context: Context) : SQLiteOpenHelper(context, "downloads.
                 val totalBytes = c.getLong(c.getColumnIndexOrThrow("total_bytes"))
                 val downloadedBytes = c.getLong(c.getColumnIndexOrThrow("downloaded_bytes"))
                 val speedLimit = c.getLong(c.getColumnIndexOrThrow("speed_limit"))
+                val uploadLimit = c.getColumnIndex("upload_limit").takeIf { it >= 0 }?.let { c.getLong(it) } ?: 0L
+                val elapsedMs = c.getColumnIndex("elapsed_ms").takeIf { it >= 0 }?.let { c.getLong(it) } ?: 0L
                 val statusStr = c.getString(c.getColumnIndexOrThrow("status"))
                 val errorMsg = c.getString(c.getColumnIndexOrThrow("error_message"))
                 val finalUrl = c.getColumnIndex("final_url").takeIf { it >= 0 }?.let { c.getString(it) }
@@ -137,6 +148,8 @@ class DownloadDatabase(context: Context) : SQLiteOpenHelper(context, "downloads.
                     totalBytes = totalBytes,
                     downloadedBytes = downloadedBytes,
                     speedLimitBytesPerSec = speedLimit,
+                    uploadLimitBytesPerSec = uploadLimit,
+                    elapsedMs = elapsedMs,
                     status = status,
                     errorMessage = errorMsg,
                     isTorrent = isTor,

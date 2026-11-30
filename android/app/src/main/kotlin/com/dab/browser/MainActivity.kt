@@ -7,7 +7,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.*
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.*
+import android.provider.Settings
+import android.view.autofill.AutofillManager
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -158,7 +161,20 @@ class MainActivity : FlutterActivity() {
                 "scheduleSeeding" -> { TorrentSeedingWorker.schedule(applicationContext, call.argument<String>("taskId") ?: "", call.argument<Boolean>("wifiOnly") ?: true, call.argument<Boolean>("requiresCharging") ?: true); result.success(true) }
                 "stopSeeding" -> { TorrentSeedingWorker.stop(applicationContext, call.argument<String>("taskId") ?: ""); result.success(true) }
                 "setMaxConcurrent" -> { downloadService?.setMaxConcurrent(call.argument<Int>("limit") ?: 3); result.success(true) }
-                "setSpeedLimit" -> { downloadService?.setSpeedLimit(call.argument<String?>("taskId"), (call.argument<Number>("bytesPerSec") ?: 0L).toLong()); result.success(true) }
+                "setSpeedLimit" -> {
+                    downloadService?.setSpeedLimit(
+                        call.argument<String?>("taskId"),
+                        (call.argument<Number>("bytesPerSec") ?: 0L).toLong(),
+                        call.argument<Boolean>("isUpload") ?: false
+                    )
+                    result.success(true)
+                }
+                "getGlobalSpeedLimits" -> {
+                    result.success(mapOf(
+                        "downloadBytesPerSec" to DownloadService.globalSpeedLimitBytesPerSec,
+                        "uploadBytesPerSec" to DownloadService.globalUploadLimitBytesPerSec
+                    ))
+                }
                 "muxMedia" -> {
                     val v = call.argument<String>("videoPath") ?: ""; val a = call.argument<String>("audioPath") ?: ""; val o = call.argument<String>("outputPath") ?: ""
                     CoroutineScope(Dispatchers.IO).launch { val res = MediaMuxerHelper.mux(File(v), File(a), File(o)); withContext(Dispatchers.Main) { result.success(res.success) } }
@@ -245,6 +261,12 @@ class MainActivity : FlutterActivity() {
                     applyImmersiveSystemUi(call.argument<Boolean>("enabled") ?: false)
                     result.success(true)
                 }
+                "getAutofillStatus" -> {
+                    result.success(getAutofillStatus())
+                }
+                "openAutofillSettings" -> {
+                    result.success(openAutofillSettings())
+                }
                 else -> result.notImplemented()
             }
         }
@@ -308,6 +330,51 @@ class MainActivity : FlutterActivity() {
                 .setContentText("$count open • Touch to close and erase data").setOngoing(true).setContentIntent(pi).build()
             nm.notify(9002, notif)
         } else nm.cancel(9002)
+    }
+
+    private fun getAutofillStatus(): Map<String, Any> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return mapOf("supported" to false, "enabled" to false, "serviceName" to "")
+        }
+        val am = getSystemService(AutofillManager::class.java)
+            ?: return mapOf("supported" to false, "enabled" to false, "serviceName" to "")
+        val supported = am.isAutofillSupported
+        val enabled = am.hasEnabledAutofillServices()
+        var serviceName = ""
+        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                val comp = am.autofillServiceComponentName
+                if (comp != null) {
+                    val info = packageManager.getServiceInfo(comp, 0)
+                    serviceName = info.loadLabel(packageManager).toString().trim()
+                    if (serviceName.isEmpty()) {
+                        val appInfo = packageManager.getApplicationInfo(comp.packageName, 0)
+                        serviceName = packageManager.getApplicationLabel(appInfo).toString().trim()
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+        return mapOf("supported" to supported, "enabled" to enabled, "serviceName" to serviceName)
+    }
+
+    private fun openAutofillSettings(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                val intent = Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                if (intent.resolveActivity(packageManager) != null) {
+                    startActivity(intent)
+                    return true
+                }
+            } catch (_: Exception) {}
+        }
+        return try {
+            startActivity(Intent(Settings.ACTION_SETTINGS))
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun getFolderSize(d: File?): Long = if (d == null || !d.exists()) 0L else (d.listFiles()?.sumOf { if (it.isDirectory) getFolderSize(it) else it.length() } ?: 0L)
