@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import '../../downloads/downloads.dart';
 import '../../settings/services/homepage_settings_service.dart';
 import '../../settings/services/search_engine_settings_service.dart';
+import '../../settings/services/web_extension_service.dart';
 import '../models/browser_context_element.dart';
 import '../models/browser_tab.dart';
 import '../models/search_engine.dart';
@@ -42,13 +44,16 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   late final TextEditingController _urlController;
   final List<BrowserTabSession> _normalTabs = [], _privateTabs = [];
   final List<DetectedMedia> _detectedMedia = [];
-  bool _isPrivateMode = false, _isFindInPageVisible = false, _isFullScreen = false;
+  bool _isPrivateMode = false, _isFindInPageVisible = false, _isFullScreen = false, _isAppFullScreen = false;
   late String _activeTabId;
   String? _lastCheckedVideoId;
   String? _detectingVideoId;
   bool _isDetectingMedia = false;
   int _tabSequence = 0, _findCurrent = 0, _findTotal = 0;
   String _findQuery = '';
+  StreamSubscription<Map<String, dynamic>>? _fullscreenSub;
+  double? _fullscreenAspect;
+  String? _fullscreenOrientation;
 
   SearchEngine get _selectedEngine => SearchEngineSettingsService.instance.settings.defaultEngine;
   List<BrowserTabSession> get _activeTabs => _isPrivateMode ? _privateTabs : _normalTabs;
@@ -68,6 +73,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     MediaSnifferService.instance.genericStream.listen(_onGenericSniffedMedia);
     MediaSnifferService.instance.removedUrlStream.listen(_onRemovedSniffedUrl);
     MediaSnifferService.instance.stream.listen(_onSniffedMedia);
+    _fullscreenSub = WebExtensionService.instance.fullscreenStream.listen(_onFullscreenChanged);
   }
 
   Future<void> _initAndRestoreSession() async {
@@ -92,9 +98,13 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    if (_isFullScreen) {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    _fullscreenSub?.cancel();
+    if (_isFullScreen || _isAppFullScreen) {
+      unawaited(_setSystemImmersive(false));
+      SystemChrome.setPreferredOrientations(const []);
     }
+    _fullscreenOrientation = null;
+    _isAppFullScreen = false;
     BookmarksService.instance.removeListener(_syncData); QuickLinksService.instance.removeListener(_syncData);
     SearchEngineSettingsService.instance.removeListener(_syncData);
     _urlController.dispose(); super.dispose();
@@ -108,15 +118,90 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     if ((state == AppLifecycleState.paused || state == AppLifecycleState.hidden) && _isFullScreen) {
       _activeTab.controller.exitFullScreen();
       if (mounted) _setFullScreen(false);
+    } else if (state == AppLifecycleState.resumed && _isAppFullScreen) {
+      // Re-apply the user-selected app fullscreen after Android restores the
+      // window from the background.
+      unawaited(_setSystemImmersive(true));
     }
   }
 
   void _setFullScreen(bool fullScreen) {
-    if (_isFullScreen == fullScreen) return;
-    setState(() => _isFullScreen = fullScreen);
-    SystemChrome.setEnabledSystemUIMode(
-      fullScreen ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
-    );
+    if (_isFullScreen != fullScreen) {
+      setState(() => _isFullScreen = fullScreen);
+    }
+    // Always re-apply, even when the flag is already false: this also repairs
+    // system bars left hidden by a previous immersive/fullscreen session.
+    unawaited(_setSystemImmersive(fullScreen || _isAppFullScreen));
+    if (!fullScreen) {
+      _fullscreenAspect = null;
+      _applyFullscreenOrientation(null);
+    } else if (_fullscreenAspect != null) {
+      _applyFullscreenOrientation(_fullscreenAspect);
+    }
+  }
+
+  void _toggleAppFullScreen() {
+    final enabled = !_isAppFullScreen;
+    setState(() => _isAppFullScreen = enabled);
+    unawaited(_setSystemImmersive(enabled || _isFullScreen));
+  }
+
+  Future<void> _setSystemImmersive(bool immersive) async {
+    try {
+      await SystemChrome.setEnabledSystemUIMode(
+        immersive ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+      );
+    } catch (_) {}
+    // Flutter does not always clear immersiveSticky on newer Android builds,
+    // so also let the native insets controller show/hide the bars explicitly.
+    try {
+      await _channel.invokeMethod('setImmersiveSystemUi', {'enabled': immersive});
+    } catch (_) {}
+  }
+
+  void _onFullscreenChanged(Map<String, dynamic> event) {
+    if (!mounted) return;
+    debugPrint('[Fullscreen] native event: $event');
+    final isFullscreen = event['fullscreen'] as bool? ?? false;
+    if (!isFullscreen) {
+      // Some sites exit fullscreen without Gecko's onFullScreen(false) reaching
+      // us; treat the page event as the authoritative cleanup in that case.
+      _setFullScreen(false);
+      return;
+    }
+    final width = (event['width'] as num?)?.toDouble() ?? 0;
+    final height = (event['height'] as num?)?.toDouble() ?? 0;
+    if (width <= 0 || height <= 0) return;
+    _fullscreenAspect = width / height;
+    if (_isFullScreen) _applyFullscreenOrientation(_fullscreenAspect);
+  }
+
+  Future<void> _applyFullscreenOrientation(double? aspectRatio) async {
+    String? target;
+    if (aspectRatio != null && aspectRatio > 0) {
+      const landscapeThreshold = 16 / 9;
+      const portraitThreshold = 9 / 16;
+      if (aspectRatio >= landscapeThreshold - 0.01) {
+        target = 'landscape';
+      } else if (aspectRatio <= portraitThreshold + 0.01) {
+        target = 'portrait';
+      }
+    }
+    if (_fullscreenOrientation == target) return;
+    _fullscreenOrientation = target;
+    debugPrint('[Fullscreen] orientation=$target ratio=$aspectRatio');
+    if (target == 'landscape') {
+      await SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    } else if (target == 'portrait') {
+      await SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.portraitUp,
+      ]);
+    } else {
+      await SystemChrome.setPreferredOrientations(const []);
+    }
   }
 
   void _syncData() { if (mounted) setState(() {}); }
@@ -309,7 +394,8 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     } else if (action == BrowserMenuAction.findInPage) {
       if (_activeTab.isHome) ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(const SnackBar(content: Text('Open a webpage to find text'), behavior: SnackBarBehavior.floating, duration: Duration(seconds: 2)));
       else setState(() { _isFindInPageVisible = true; _findCurrent = 0; _findTotal = 0; });
-    } else if (action == BrowserMenuAction.settings) _openSettings();
+    } else if (action == BrowserMenuAction.fullScreen) _toggleAppFullScreen();
+    else if (action == BrowserMenuAction.settings) _openSettings();
     else if (action == BrowserMenuAction.downloadManager) _openDownloads();
     else if (action == BrowserMenuAction.bookmarks) _openBookmarks();
     else if (action == BrowserMenuAction.history) _openHistory();
@@ -473,7 +559,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final activeIndex = _activeTabs.indexWhere((t) => t.id == _activeTabId).clamp(0, _activeTabs.length - 1);
-    final canHandleBack = _isFullScreen || _activeTab.canGoBack || !_activeTab.isHome;
+    final canHandleBack = _isFullScreen || _isAppFullScreen || _activeTab.canGoBack || !_activeTab.isHome;
     final isCurrentBookmarked = BookmarksService.instance.isBookmarked(_activeTab.url);
 
     return PopScope(
@@ -483,6 +569,8 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
           if (_isFullScreen) {
             _activeTab.controller.exitFullScreen();
             _setFullScreen(false);
+          } else if (_isAppFullScreen) {
+            _toggleAppFullScreen();
           } else if (_activeTab.canGoBack) {
             _activeTab.controller.goBack();
           } else if (!_activeTab.isHome) {
@@ -545,7 +633,8 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                 onShare: _sharePage, canShare: !_activeTab.isHome && _activeTab.url.isNotEmpty,
                 isHome: _activeTab.isHome, onHome: _loadHome, onDownloads: _openDownloads,
                 tabCount: _activeTabs.where((t) => !t.isHome).length,
-                isPrivate: _isPrivateMode, onOpenTabs: _openTabsSheet, onNewTab: () => _newTab(), onMenuAction: _handleMenuAction,
+                isPrivate: _isPrivateMode, isAppFullScreen: _isAppFullScreen,
+                onOpenTabs: _openTabsSheet, onNewTab: () => _newTab(), onMenuAction: _handleMenuAction,
               ),
       ),
     );

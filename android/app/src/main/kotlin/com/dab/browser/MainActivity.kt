@@ -11,6 +11,9 @@ import android.os.*
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.*
@@ -238,6 +241,10 @@ class MainActivity : FlutterActivity() {
                     updatePrivateNotification(call.argument<Int>("count") ?: 0)
                     result.success(true)
                 }
+                "setImmersiveSystemUi" -> {
+                    applyImmersiveSystemUi(call.argument<Boolean>("enabled") ?: false)
+                    result.success(true)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -267,6 +274,27 @@ class MainActivity : FlutterActivity() {
             downloaderChannel?.invokeMethod("closeAllPrivateTabs", null)
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             nm?.cancel(9002)
+        }
+    }
+
+    /**
+     * Flutter's SystemUiMode.edgeToEdge does not always clear a previous
+     * immersiveSticky state on newer Android versions. Use the platform insets
+     * controller as the authoritative show/hide, and keep the window laid out
+     * edge-to-edge so Flutter's SafeArea stays correct.
+     */
+    private fun applyImmersiveSystemUi(enabled: Boolean) {
+        window.decorView.post {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            if (enabled) {
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            }
         }
     }
 

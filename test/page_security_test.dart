@@ -57,8 +57,9 @@ void main() {
     });
 
     testWidgets('shows only explicitly allowed permissions and revokes on toggle', (tester) async {
-      // Explicitly allow ONLY microphone beforehand
-      await SitePermissionsService.instance.setPermission('thehindu.com', 'microphone', true);
+      // Explicitly allow ONLY microphone beforehand. The state update is
+      // synchronous; do not await persistence (no path_provider in tests).
+      SitePermissionsService.instance.setPermission('thehindu.com', 'microphone', true);
 
       await tester.pumpWidget(
         buildTestable(
@@ -88,7 +89,7 @@ void main() {
       expect(find.text('Microphone'), findsNothing);
     });
 
-    testWidgets('renders Dab Browser internal page security when on home screen', (tester) async {
+    testWidgets('does not claim a certificate for the home page', (tester) async {
       await tester.pumpWidget(
         buildTestable(
           const PageSecuritySheet(
@@ -100,8 +101,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Dab Browser'), findsOneWidget);
-      expect(find.text('Connection is secure'), findsOneWidget);
-      expect(find.textContaining('Google Antigravity Trust Root'), findsOneWidget);
+      expect(find.text('Connection is secure'), findsNothing);
+      expect(find.text('Certificate Information'), findsNothing);
+      expect(find.textContaining('Antigravity'), findsNothing);
+      expect(find.textContaining('Certifier:'), findsNothing);
     });
   });
 
@@ -117,7 +120,6 @@ void main() {
               controller: controller,
               onSubmitted: (_) {},
               onReload: () {},
-              onOpenMediaGrabber: () {},
               onOpenPageInfo: () => lockTapped = true,
             ),
           ),
@@ -130,6 +132,27 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(lockTapped, isTrue);
+    });
+
+    testWidgets('home page does not show a lock icon', (tester) async {
+      final controller = TextEditingController();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BrowserAddressBar(
+              controller: controller,
+              onSubmitted: (_) {},
+              onReload: () {},
+              onOpenPageInfo: () {},
+              isHome: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(PhosphorIcons.lockSimple), findsNothing);
     });
   });
 }

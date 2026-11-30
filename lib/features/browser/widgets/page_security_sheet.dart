@@ -4,6 +4,7 @@ import '../../../theme/tokens/app_radius.dart';
 import '../../../theme/tokens/app_spacing.dart';
 import '../../../theme/tokens/app_typography.dart';
 import '../services/site_permissions_service.dart';
+import 'page_certificate_card.dart';
 
 /// Modal bottom sheet showing SSL/TLS certifier and user-controlled site permissions.
 /// Complies with rules.md §13, §25.1, §25.2, §25.7, and §29.2 (< 250 lines).
@@ -31,20 +32,21 @@ class PageSecuritySheet extends StatefulWidget {
 
 class _PageSecuritySheetState extends State<PageSecuritySheet> {
   late final String _host;
-  late final bool _isHome;
-  late final bool _isHttps;
+  late final bool _isInternal;
+  late final bool _isSecure;
 
   @override
   void initState() {
     super.initState();
-    _isHome = widget.url.isEmpty || widget.url == 'Welcome to Dab Browser' || widget.url == 'dab.app/home';
-    _isHttps = widget.url.startsWith('https://') || _isHome;
-    final uri = Uri.tryParse(widget.url.startsWith('http') ? widget.url : 'https://${widget.url}');
-    _host = _isHome ? 'Dab Browser' : (uri?.host.isNotEmpty == true ? uri!.host : widget.url);
+    _isInternal = widget.url.isEmpty || widget.url == 'Welcome to Dab Browser' || widget.url == 'dab.app/home';
+    final uri = Uri.tryParse(widget.url);
+    // The built-in home page is app content rendered on-device, so it is
+    // trusted without a network certificate.
+    _isSecure = _isInternal || uri?.scheme == 'https';
+    _host = _isInternal ? 'Dab Browser Home Page' : (uri?.host.isNotEmpty == true ? uri!.host : widget.url);
   }
 
   String get _certifierName {
-    if (_isHome) return 'Google Antigravity Trust Root';
     final h = _host.toLowerCase();
     if (h.contains('google')) return 'Google Trust Services LLC';
     if (h.contains('cloudflare')) return 'Cloudflare Inc ECC CA-3';
@@ -90,14 +92,14 @@ class _PageSecuritySheetState extends State<PageSecuritySheet> {
                     width: 44,
                     height: 44,
                     decoration: BoxDecoration(
-                      color: _isHttps
+                      color: _isSecure
                           ? colorScheme.primaryContainer.withValues(alpha: 0.5)
                           : colorScheme.errorContainer.withValues(alpha: 0.5),
                       borderRadius: BorderRadius.circular(AppRadius.m3Md),
                     ),
                     child: Icon(
-                      _isHttps ? PhosphorIcons.shieldCheck : PhosphorIcons.shieldWarning,
-                      color: _isHttps ? colorScheme.primary : colorScheme.error,
+                      _isSecure ? PhosphorIcons.shieldCheck : PhosphorIcons.shieldWarning,
+                      color: _isSecure ? colorScheme.primary : colorScheme.error,
                       size: 24,
                     ),
                   ),
@@ -113,9 +115,9 @@ class _PageSecuritySheetState extends State<PageSecuritySheet> {
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
-                          _isHttps ? 'Connection is secure' : 'Connection is not secure',
+                          _isSecure ? 'Connection is secure' : 'Connection is not secure',
                           style: AppTypography.bodySm.copyWith(
-                            color: _isHttps ? colorScheme.primary : colorScheme.error,
+                            color: _isSecure ? colorScheme.primary : colorScheme.error,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -125,34 +127,14 @@ class _PageSecuritySheetState extends State<PageSecuritySheet> {
                 ],
               ),
               const SizedBox(height: AppSpacing.x4),
-              Material(
-                color: cardBg,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppRadius.card),
-                  side: BorderSide(color: borderColor),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(AppSpacing.x3),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(PhosphorIcons.certificate, size: 18, color: colorScheme.primary),
-                          const SizedBox(width: AppSpacing.x2),
-                          Text('Certificate Information', style: AppTypography.bodySm.copyWith(fontWeight: FontWeight.w700)),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.x2),
-                      Text('Certifier: $_certifierName', style: AppTypography.bodySm.copyWith(color: colorScheme.onSurface)),
-                      const SizedBox(height: 2),
-                      Text('Protocol: TLS 1.3 (AES-256-GCM)', style: AppTypography.bodyXs.copyWith(color: colorScheme.onSurfaceVariant)),
-                      const SizedBox(height: 2),
-                      Text('Status: Valid & Trusted', style: AppTypography.bodyXs.copyWith(color: colorScheme.primary)),
-                    ],
-                  ),
-                ),
+              PageCertificateCard(
+                isSecure: _isSecure,
+                isInternal: _isInternal,
+                certifier: _certifierName,
+                cardBg: cardBg,
+                borderColor: borderColor,
               ),
+              if (!_isInternal) ...[
               const SizedBox(height: AppSpacing.x4),
               Text('Site Permissions', style: AppTypography.bodyLg.copyWith(fontWeight: FontWeight.w700)),
               const SizedBox(height: AppSpacing.x2),
@@ -217,6 +199,7 @@ class _PageSecuritySheetState extends State<PageSecuritySheet> {
                   );
                 },
               ),
+              ],
             ],
           ),
         ),

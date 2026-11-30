@@ -175,6 +175,15 @@ class ExtensionManager(
                     Log.w("ExtDebug", "MediaSniffer script error: ${str("message")}")
                     return null
                 }
+                if (type == "fullscreen") {
+                    forwardFullscreen(
+                        fullscreen = bool("fullscreen"),
+                        width = num("width"),
+                        height = num("height"),
+                        pageUrl = str("pageUrl")
+                    )
+                    return null
+                }
                 val url = str("url")
                 if (url.isEmpty()) return null
                 if (type == "aes_key") {
@@ -205,6 +214,18 @@ class ExtensionManager(
                 Log.w("ExtDebug", "MediaSniffer message parse failed", e)
             }
             return null
+        }
+    }
+
+    private fun forwardFullscreen(fullscreen: Boolean, width: Long, height: Long, pageUrl: String) {
+        Log.d("ExtDebug", "Fullscreen change: fullscreen=$fullscreen size=${width}x$height page=$pageUrl")
+        runOnUiThread {
+            channel.invokeMethod("onFullscreenChanged", mapOf(
+                "fullscreen" to fullscreen,
+                "width" to width,
+                "height" to height,
+                "pageUrl" to pageUrl
+            ))
         }
     }
 

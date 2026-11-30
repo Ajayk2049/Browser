@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../../browser/services/media_sniffer_service.dart';
@@ -13,6 +14,12 @@ class WebExtensionService extends ChangeNotifier {
   }
 
   static const MethodChannel _channel = MethodChannel('com.dab/extensions');
+  final StreamController<Map<String, dynamic>> _fullscreenCtrl =
+      StreamController<Map<String, dynamic>>.broadcast();
+
+  /// Fullscreen changes reported by the media-sniffer content script, with the
+  /// intrinsic media dimensions used to choose a landscape/portrait lock.
+  Stream<Map<String, dynamic>> get fullscreenStream => _fullscreenCtrl.stream;
 
   Future<dynamic> _handleNativeCall(MethodCall call) async {
     if (call.method == 'onExtensionsChanged') {
@@ -20,6 +27,11 @@ class WebExtensionService extends ChangeNotifier {
       await refreshInstalled();
     } else if (call.method == 'onSniffedMedia' || call.method == 'onSniffedGeneric') {
       MediaSnifferService.instance.handleNativeCall(call);
+    } else if (call.method == 'onFullscreenChanged') {
+      final args = call.arguments;
+      if (args is Map) {
+        _fullscreenCtrl.add(Map<String, dynamic>.from(args));
+      }
     }
   }
 
