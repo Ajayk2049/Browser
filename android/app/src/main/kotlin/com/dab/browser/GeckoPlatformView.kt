@@ -44,19 +44,26 @@ class GeckoPlatformView(
     private var runtime: GeckoRuntime? = null
     private var currentTitle: String = ""
     private var currentPageUrl: String = ""
-    private var isSessionActive: Boolean = creationParams?.get("isActive") as? Boolean ?: true
+    /// Tab selection state (true while this tab is the visible tab in the browser).
+    private var isTabActive: Boolean = creationParams?.get("isActive") as? Boolean ?: true
+    /// App visibility state, independent from tab selection.
+    private var isAppForeground: Boolean = true
+    @Volatile private var needsSessionRecovery: Boolean = false
 
     init {
         channel.setMethodCallHandler(this)
+        geckoView.setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW)
+        geckoView.coverUntilFirstPaint(android.graphics.Color.TRANSPARENT)
         runtime = GeckoRuntimeProvider.get(context)
         session.open(runtime!!)
-        if (isSessionActive) {
+        if (isTabActive) {
             geckoView.setSession(session)
         }
         ExtensionManager.attachSession(session)
-        android.util.Log.d("NavPerf", "Session opened, active=$isSessionActive")
-        session.setActive(isSessionActive)
-        session.setPriorityHint(if (isSessionActive) GeckoSession.PRIORITY_HIGH else GeckoSession.PRIORITY_DEFAULT)
+        val effectiveActive = isTabActive && isAppForeground
+        android.util.Log.d("NavPerf", "Session opened, tabActive=$isTabActive appForeground=$isAppForeground")
+        session.setActive(effectiveActive)
+        session.setPriorityHint(if (effectiveActive) GeckoSession.PRIORITY_HIGH else GeckoSession.PRIORITY_DEFAULT)
 
         geckoView.isFocusable = true
         geckoView.isFocusableInTouchMode = true
@@ -253,6 +260,27 @@ class GeckoPlatformView(
                 invokeFlutter("onTitleChange", mapOf("title" to currentTitle))
             }
 
+            override fun onFullScreen(s: GeckoSession, fullScreen: Boolean) {
+                invokeFlutter("onFullScreen", mapOf("fullScreen" to fullScreen))
+            }
+
+            override fun onKill(s: GeckoSession) {
+                android.util.Log.w("NavPerf", "GeckoSession killed (tabActive=$isTabActive appForeground=$isAppForeground)")
+                needsSessionRecovery = true
+                // A killed session is closed; it must be reopened, not reloaded.
+                if (isTabActive && isAppForeground) applyActiveState()
+            }
+
+            override fun onCrash(s: GeckoSession) {
+                android.util.Log.w("NavPerf", "GeckoSession crashed (tabActive=$isTabActive appForeground=$isAppForeground)")
+                needsSessionRecovery = true
+                if (isTabActive && isAppForeground) applyActiveState()
+            }
+
+            override fun onPaintStatusReset(s: GeckoSession) {
+                android.util.Log.w("NavPerf", "Paint status reset (page may be blank until next paint)")
+            }
+
             override fun onContextMenu(
                 s: GeckoSession,
                 screenX: Int,
@@ -313,64 +341,154 @@ class GeckoPlatformView(
         }
     }
 
+    /** Reopens a session whose content process was killed or crashed. */
+    private fun ensureSessionOpen(): Boolean {
+        if (session.isOpen) return true
+        val rt = runtime ?: return false
+        return try {
+            session.open(rt)
+            ExtensionManager.attachSession(session)
+            android.util.Log.d("NavPerf", "Session reopened after kill/crash")
+            true
+        } catch (t: Throwable) {
+            android.util.Log.e("NavPerf", "Session reopen failed", t)
+            false
+        }
+    }
+
+    private fun recoverSession() {
+        if (!ensureSessionOpen()) return
+        val url = currentPageUrl
+        android.util.Log.i("NavPerf", "Recovering session at $url")
+        if (url.isNotEmpty()) session.loadUri(url) else session.reload()
+    }
+
+    /**
+     * Applies the effective visibility (selected tab AND foreground app) to the
+     * Gecko session. Called for tab changes, app lifecycle changes and recovery.
+     */
+    private fun applyActiveState() {
+        val effectiveActive = isTabActive && isAppForeground
+        android.util.Log.d("NavPerf", "applyActiveState tabActive=$isTabActive appForeground=$isAppForeground effective=$effectiveActive")
+        if (effectiveActive) {
+            if (needsSessionRecovery) {
+                needsSessionRecovery = false
+                recoverSession()
+            }
+            if (!session.isOpen) {
+                android.util.Log.w("NavPerf", "Session is not open; skipping activation")
+                return
+            }
+            if (geckoView.session !== session) {
+                geckoView.setSession(session)
+            }
+            session.setActive(true)
+            session.setPriorityHint(GeckoSession.PRIORITY_HIGH)
+            geckoView.invalidate()
+            geckoView.requestLayout()
+        } else {
+            if (session.isOpen) {
+                session.setActive(false)
+                session.setPriorityHint(GeckoSession.PRIORITY_DEFAULT)
+            }
+            // Only detach the session when the tab itself is not visible. On app
+            // backgrounding the view must stay attached so resume can repaint it.
+            if (!isTabActive && session.isOpen && geckoView.session === session) {
+                geckoView.releaseSession()
+            }
+        }
+    }
+
     override fun getView(): View = geckoView
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "setActive" -> {
                 val active = call.argument<Boolean>("active") ?: true
-                val priorityHigh = call.argument<Boolean>("priorityHigh") ?: active
-                isSessionActive = active
-                session.setActive(active)
-                session.setPriorityHint(if (priorityHigh) GeckoSession.PRIORITY_HIGH else GeckoSession.PRIORITY_DEFAULT)
-                if (active) {
-                    if (geckoView.session !== session) {
-                        geckoView.setSession(session)
-                    }
-                    geckoView.invalidate()
-                    geckoView.requestLayout()
-                } else if (!priorityHigh && geckoView.session === session) {
-                    geckoView.releaseSession()
+                isTabActive = active
+                applyActiveState()
+                result.success(true)
+            }
+            "onPause" -> {
+                isAppForeground = false
+                android.util.Log.d("NavPerf", "App paused; deactivating session")
+                if (session.isOpen) {
+                    session.exitFullScreen()
+                    session.setActive(false)
+                    session.setPriorityHint(GeckoSession.PRIORITY_DEFAULT)
                 }
                 result.success(true)
             }
             "onResume" -> {
-                session.setActive(isSessionActive)
-                session.setPriorityHint(if (isSessionActive) GeckoSession.PRIORITY_HIGH else GeckoSession.PRIORITY_DEFAULT)
-                if (isSessionActive) {
-                    if (geckoView.session !== session) {
-                        geckoView.setSession(session)
-                    }
-                    geckoView.invalidate()
-                    geckoView.requestLayout()
-                }
+                isAppForeground = true
+                android.util.Log.d("NavPerf", "App resumed; restoring session")
+                applyActiveState()
                 result.success(true)
             }
             "loadUrl" -> {
                 val url = call.argument<String>("url") ?: ""
-                isSessionActive = true
+                isTabActive = true
+                needsSessionRecovery = false
+                if (!ensureSessionOpen()) {
+                    result.error("SESSION_CLOSED", "Unable to reopen GeckoSession", null)
+                    return
+                }
                 if (geckoView.session !== session) {
                     geckoView.setSession(session)
                 }
-                session.setActive(true)
-                session.setPriorityHint(GeckoSession.PRIORITY_HIGH)
+                if (isAppForeground) {
+                    session.setActive(true)
+                    session.setPriorityHint(GeckoSession.PRIORITY_HIGH)
+                }
+                currentPageUrl = url
                 session.loadUri(url)
                 result.success(true)
             }
             "proceedInsecure" -> {
                 val url = call.argument<String>("url") ?: ""
                 runtime?.settings?.allowInsecureConnections = GeckoRuntimeSettings.ALLOW_ALL
-                session.setActive(true)
+                isTabActive = true
+                needsSessionRecovery = false
+                if (!ensureSessionOpen()) {
+                    result.error("SESSION_CLOSED", "Unable to reopen GeckoSession", null)
+                    return
+                }
+                if (geckoView.session !== session) {
+                    geckoView.setSession(session)
+                }
+                if (isAppForeground) {
+                    session.setActive(true)
+                    session.setPriorityHint(GeckoSession.PRIORITY_HIGH)
+                }
                 if (url.isNotEmpty()) {
+                    currentPageUrl = url
                     session.loadUri(url)
                 } else {
                     session.reload()
                 }
                 result.success(true)
             }
-            "goBack" -> { session.goBack(); result.success(true) }
-            "goForward" -> { session.goForward(); result.success(true) }
-            "reload" -> { session.reload(); result.success(true) }
+            "goBack" -> {
+                if (session.isOpen) session.goBack() else { needsSessionRecovery = false; recoverSession() }
+                result.success(true)
+            }
+            "goForward" -> {
+                if (session.isOpen) session.goForward() else { needsSessionRecovery = false; recoverSession() }
+                result.success(true)
+            }
+            "reload" -> {
+                if (needsSessionRecovery || !session.isOpen) {
+                    needsSessionRecovery = false
+                    recoverSession()
+                } else {
+                    session.reload()
+                }
+                result.success(true)
+            }
+            "exitFullScreen" -> {
+                if (session.isOpen) session.exitFullScreen()
+                result.success(true)
+            }
             "setFontSizeFactor" -> {
                 val factor = (call.argument<Number>("factor"))?.toFloat() ?: 1.0f
                 runtime?.settings?.fontSizeFactor = factor
@@ -379,25 +497,30 @@ class GeckoPlatformView(
             "findInPage" -> {
                 val text = call.argument<String>("text") ?: ""
                 val forward = call.argument<Boolean>("forward") ?: true
-                if (text.isNotEmpty()) {
-                    val flags = if (forward) GeckoSession.FINDER_FIND_FORWARD else GeckoSession.FINDER_FIND_BACKWARDS
-                    session.finder.find(text, flags).accept { res ->
-                        invokeFlutter("onFinderResult", mapOf("current" to (res?.current ?: 0), "total" to (res?.total ?: 0), "searchString" to (res?.searchString ?: "")))
+                if (session.isOpen) {
+                    if (text.isNotEmpty()) {
+                        val flags = if (forward) GeckoSession.FINDER_FIND_FORWARD else GeckoSession.FINDER_FIND_BACKWARDS
+                        session.finder.find(text, flags).accept { res ->
+                            invokeFlutter("onFinderResult", mapOf("current" to (res?.current ?: 0), "total" to (res?.total ?: 0), "searchString" to (res?.searchString ?: "")))
+                        }
+                    } else {
+                        session.finder.clear()
+                        invokeFlutter("onFinderResult", mapOf("current" to 0, "total" to 0, "searchString" to ""))
                     }
-                } else {
-                    session.finder.clear()
-                    invokeFlutter("onFinderResult", mapOf("current" to 0, "total" to 0, "searchString" to ""))
                 }
                 result.success(true)
             }
-            "clearFindInPage" -> { session.finder.clear(); result.success(true) }
+            "clearFindInPage" -> {
+                if (session.isOpen) session.finder.clear()
+                result.success(true)
+            }
             else -> result.notImplemented()
         }
     }
 
     override fun dispose() {
         channel.setMethodCallHandler(null)
-        session.close()
-        geckoView.releaseSession()
+        try { session.close() } catch (_: Throwable) {}
+        try { geckoView.releaseSession() } catch (_: Throwable) {}
     }
 }

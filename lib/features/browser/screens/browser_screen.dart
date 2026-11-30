@@ -35,14 +35,14 @@ class BrowserScreen extends StatefulWidget {
   State<BrowserScreen> createState() => _BrowserScreenState();
 }
 
-class _BrowserScreenState extends State<BrowserScreen> {
+class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserver {
   static const String _homeUrl = 'Welcome to Dab Browser';
   static const MethodChannel _channel = MethodChannel('com.dab/downloader');
 
   late final TextEditingController _urlController;
   final List<BrowserTabSession> _normalTabs = [], _privateTabs = [];
   final List<DetectedMedia> _detectedMedia = [];
-  bool _isPrivateMode = false, _isFindInPageVisible = false;
+  bool _isPrivateMode = false, _isFindInPageVisible = false, _isFullScreen = false;
   late String _activeTabId;
   String? _lastCheckedVideoId;
   String? _detectingVideoId;
@@ -57,6 +57,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _urlController = TextEditingController(text: '');
     _activeTabId = _createTab().id;
     _initAndRestoreSession();
@@ -90,9 +91,32 @@ class _BrowserScreenState extends State<BrowserScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    if (_isFullScreen) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
     BookmarksService.instance.removeListener(_syncData); QuickLinksService.instance.removeListener(_syncData);
     SearchEngineSettingsService.instance.removeListener(_syncData);
     _urlController.dispose(); super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Leaving a fullscreen video alive in the background returns the user to a
+    // black, chrome-less window with hidden system bars. Exit it while the
+    // session is still around so the resume path can restore normal UI.
+    if ((state == AppLifecycleState.paused || state == AppLifecycleState.hidden) && _isFullScreen) {
+      _activeTab.controller.exitFullScreen();
+      if (mounted) _setFullScreen(false);
+    }
+  }
+
+  void _setFullScreen(bool fullScreen) {
+    if (_isFullScreen == fullScreen) return;
+    setState(() => _isFullScreen = fullScreen);
+    SystemChrome.setEnabledSystemUIMode(
+      fullScreen ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+    );
   }
 
   void _syncData() { if (mounted) setState(() {}); }
@@ -299,21 +323,17 @@ class _BrowserScreenState extends State<BrowserScreen> {
     if (_detectedMedia.isEmpty) {
       final vid = YoutubeGrabberService.extractVideoId(_activeTab.url);
       if (vid != null) {
-        final messenger = ScaffoldMessenger.of(context);
-        messenger..hideCurrentSnackBar()..showSnackBar(const SnackBar(
-          content: Text('Finding downloadable streams…'),
-          behavior: SnackBarBehavior.floating,
-          duration: Duration(seconds: 2),
-        ));
         if (_detectingVideoId == vid) return; // probe already running
         await _checkYouTube(_activeTab.url);
         if (!mounted) return;
         if (_detectedMedia.isEmpty) {
-          messenger..hideCurrentSnackBar()..showSnackBar(const SnackBar(
-            content: Text('No downloadable streams found. Tap again to retry.'),
-            behavior: SnackBarBehavior.floating,
-            duration: Duration(seconds: 3),
-          ));
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(const SnackBar(
+              content: Text('No downloadable streams found. Tap again to retry.'),
+              behavior: SnackBarBehavior.floating,
+              duration: Duration(seconds: 3),
+            ));
           return;
         }
       }
@@ -453,29 +473,43 @@ class _BrowserScreenState extends State<BrowserScreen> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final activeIndex = _activeTabs.indexWhere((t) => t.id == _activeTabId).clamp(0, _activeTabs.length - 1);
-    final canHandleBack = _activeTab.canGoBack || !_activeTab.isHome;
+    final canHandleBack = _isFullScreen || _activeTab.canGoBack || !_activeTab.isHome;
     final isCurrentBookmarked = BookmarksService.instance.isBookmarked(_activeTab.url);
 
     return PopScope(
       canPop: !canHandleBack,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) { if (_activeTab.canGoBack) { _activeTab.controller.goBack(); } else if (!_activeTab.isHome) { _loadHome(); } }
+        if (!didPop) {
+          if (_isFullScreen) {
+            _activeTab.controller.exitFullScreen();
+            _setFullScreen(false);
+          } else if (_activeTab.canGoBack) {
+            _activeTab.controller.goBack();
+          } else if (!_activeTab.isHome) {
+            _loadHome();
+          }
+        }
       },
       child: Scaffold(
-        backgroundColor: _isPrivateMode ? const Color(0xFF0C0E14) : colorScheme.surface,
+        backgroundColor: _isFullScreen ? Colors.black : (_isPrivateMode ? const Color(0xFF0C0E14) : colorScheme.surface),
         body: SafeArea(
+          top: !_isFullScreen,
+          bottom: !_isFullScreen,
+          left: !_isFullScreen,
+          right: !_isFullScreen,
           child: Stack(
             children: [
               Column(
                 children: [
-                  BrowserAddressBar(
-                    controller: _urlController, onSubmitted: _handleSubmit, isBookmarked: !_activeTab.isHome && isCurrentBookmarked,
-                    onToggleBookmark: _activeTab.isHome ? null : _toggleBookmark, onOpenPageInfo: _openPageSecurity,
-                    onReload: () { if (!_activeTab.isHome) { setState(() => _activeTab.pageError = null); _activeTab.controller.reload(); } }, isLoading: _activeTab.isLoading,
-                    selectedEngine: _selectedEngine, onEngineChanged: (e) => SearchEngineSettingsService.instance.updateSettings((c) => c.copyWith(defaultEngine: e)),
-                    isHome: _activeTab.isHome, isPrivate: _isPrivateMode,
-                  ),
-                  if (_activeTab.isLoading)
+                  if (!_isFullScreen)
+                    BrowserAddressBar(
+                      controller: _urlController, onSubmitted: _handleSubmit, isBookmarked: !_activeTab.isHome && isCurrentBookmarked,
+                      onToggleBookmark: _activeTab.isHome ? null : _toggleBookmark, onOpenPageInfo: _openPageSecurity,
+                      onReload: () { if (!_activeTab.isHome) { setState(() => _activeTab.pageError = null); _activeTab.controller.reload(); } }, isLoading: _activeTab.isLoading,
+                      selectedEngine: _selectedEngine, onEngineChanged: (e) => SearchEngineSettingsService.instance.updateSettings((c) => c.copyWith(defaultEngine: e)),
+                      isHome: _activeTab.isHome, isPrivate: _isPrivateMode,
+                    ),
+                  if (!_isFullScreen && _activeTab.isLoading)
                     RepaintBoundary(
                       child: LinearProgressIndicator(
                         value: _activeTab.progress.clamp(0.05, 1.0),
@@ -485,7 +519,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
                       ),
                     ),
                   Expanded(child: IndexedStack(index: activeIndex, children: [for (final tab in _activeTabs) _buildTabView(tab)])),
-                  if (_isFindInPageVisible) FindInPageBar(
+                  if (!_isFullScreen && _isFindInPageVisible) FindInPageBar(
                     currentMatch: _findCurrent, totalMatches: _findTotal,
                     onQueryChanged: (q) { _findQuery = q; _activeTab.controller.findInPage(q, forward: true); },
                     onNext: () => _findQuery.isNotEmpty ? _activeTab.controller.findInPage(_findQuery, forward: true) : null,
@@ -494,18 +528,25 @@ class _BrowserScreenState extends State<BrowserScreen> {
                   ),
                 ],
               ),
-              if (!_activeTab.isHome && (_detectedMedia.isNotEmpty || YoutubeGrabberService.extractVideoId(_activeTab.url) != null))
-                FloatingMediaGrabberButton(count: _detectedMedia.length, loading: _isDetecting, onTap: _openMediaGrabber),
+              if (!_isFullScreen && !_activeTab.isHome && (_detectedMedia.isNotEmpty || YoutubeGrabberService.extractVideoId(_activeTab.url) != null))
+                FloatingMediaGrabberButton(
+                  count: _detectedMedia.length,
+                  loading: _isDetecting,
+                  forceVisible: YoutubeGrabberService.extractVideoId(_activeTab.url) != null,
+                  onTap: _openMediaGrabber,
+                ),
             ],
           ),
         ),
-        bottomNavigationBar: BrowserBottomBar(
-          canGoForward: _activeTab.canGoForward, onForward: () => _activeTab.controller.goForward(),
-          onShare: _sharePage, canShare: !_activeTab.isHome && _activeTab.url.isNotEmpty,
-          isHome: _activeTab.isHome, onHome: _loadHome, onDownloads: _openDownloads,
-          tabCount: _activeTabs.where((t) => !t.isHome).length,
-          isPrivate: _isPrivateMode, onOpenTabs: _openTabsSheet, onNewTab: () => _newTab(), onMenuAction: _handleMenuAction,
-        ),
+        bottomNavigationBar: _isFullScreen
+            ? null
+            : BrowserBottomBar(
+                canGoForward: _activeTab.canGoForward, onForward: () => _activeTab.controller.goForward(),
+                onShare: _sharePage, canShare: !_activeTab.isHome && _activeTab.url.isNotEmpty,
+                isHome: _activeTab.isHome, onHome: _loadHome, onDownloads: _openDownloads,
+                tabCount: _activeTabs.where((t) => !t.isHome).length,
+                isPrivate: _isPrivateMode, onOpenTabs: _openTabsSheet, onNewTab: () => _newTab(), onMenuAction: _handleMenuAction,
+              ),
       ),
     );
   }
@@ -533,6 +574,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
             final searchUrl = UrlHelper.resolveInput(text, _selectedEngine, customQueryUrl: customUrl);
             if (searchUrl.isNotEmpty) _openInNewTab(searchUrl);
           },
+          onFullScreen: _setFullScreen,
           onSync: () => setState(() {}),
         )),
         if (tab.pageError != null)

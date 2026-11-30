@@ -58,6 +58,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   }
 
   void _ensureTaskMetadata(DownloadTask task) {
+    if (task.status == DownloadStatus.completed || task.status == DownloadStatus.failed) return;
     if (_probedTasks.contains(task.id)) return;
     final name = (task.destinationPath.isNotEmpty ? task.destinationPath : task.url).split('/').last;
     final needsName = name.startsWith('download_') || name.startsWith('Resolving') || !name.contains('.');

@@ -7,6 +7,7 @@ import '../../../theme/tokens/app_radius.dart';
 class FloatingMediaGrabberButton extends StatelessWidget {
   final int count;
   final bool loading;
+  final bool forceVisible;
   final VoidCallback onTap;
 
   const FloatingMediaGrabberButton({
@@ -14,12 +15,13 @@ class FloatingMediaGrabberButton extends StatelessWidget {
     required this.count,
     required this.onTap,
     this.loading = false,
+    this.forceVisible = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isVisible = count > 0 || loading;
+    final isVisible = forceVisible || count > 0 || loading;
 
     final bg = isDark ? const Color(0xFF161B26) : Colors.white;
     final border = isDark ? const Color(0xFF272E3F) : const Color(0xFFE2E8F0);
@@ -54,7 +56,7 @@ class FloatingMediaGrabberButton extends StatelessWidget {
                     size: 20,
                     color: iconColor,
                   ),
-                  const SizedBox(width: 8),
+                  if (loading || count > 0) const SizedBox(width: 8),
                   if (loading)
                     Text(
                       'Finding streams…',
@@ -65,7 +67,7 @@ class FloatingMediaGrabberButton extends StatelessWidget {
                         color: iconColor,
                       ),
                     )
-                  else
+                  else if (count > 0)
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                       decoration: BoxDecoration(

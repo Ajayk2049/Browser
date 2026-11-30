@@ -29,6 +29,10 @@ class GeckoBrowserController {
     await _channel?.invokeMethod('onResume');
   }
 
+  Future<void> onPause() async {
+    await _channel?.invokeMethod('onPause');
+  }
+
   Future<void> loadUrl(String url) async {
     await _channel?.invokeMethod('loadUrl', {'url': url});
   }
@@ -47,6 +51,10 @@ class GeckoBrowserController {
 
   Future<void> reload() async {
     await _channel?.invokeMethod('reload');
+  }
+
+  Future<void> exitFullScreen() async {
+    await _channel?.invokeMethod('exitFullScreen');
   }
 
   Future<void> setFontSizeFactor(double factor) async {
@@ -81,6 +89,7 @@ class GeckoBrowserView extends StatefulWidget {
   final void Function(String uri, int code, String errorKey, String categoryName)? onWebResourceError;
   final ValueChanged<BrowserContextElement>? onContextMenu;
   final ValueChanged<String>? onSearchSelectedText;
+  final ValueChanged<bool>? onFullScreen;
 
   const GeckoBrowserView({
     super.key,
@@ -101,6 +110,7 @@ class GeckoBrowserView extends StatefulWidget {
     this.onWebResourceError,
     this.onContextMenu,
     this.onSearchSelectedText,
+    this.onFullScreen,
   });
 
   @override
@@ -129,14 +139,12 @@ class _GeckoBrowserViewState extends State<GeckoBrowserView> with WidgetsBinding
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // App visibility is independent from tab visibility: tell the native view
+    // when the whole app is backgrounded rather than marking the tab inactive.
     if (state == AppLifecycleState.resumed) {
-      if (widget.isActive) {
-        widget.controller.onResume();
-      } else {
-        widget.controller.setActive(false);
-      }
-    } else if (state == AppLifecycleState.paused) {
-      widget.controller.setActive(false, priorityHigh: widget.isActive);
+      widget.controller.onResume();
+    } else if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
+      widget.controller.onPause();
     }
   }
 
@@ -200,6 +208,9 @@ class _GeckoBrowserViewState extends State<GeckoBrowserView> with WidgetsBinding
       case 'onSearchSelectedText':
         final text = (args['text'] as String? ?? '').trim();
         if (text.isNotEmpty) widget.onSearchSelectedText?.call(text);
+        break;
+      case 'onFullScreen':
+        widget.onFullScreen?.call(args['fullScreen'] as bool? ?? false);
         break;
     }
   }

@@ -19,6 +19,7 @@ class BrowserTabViewport extends StatelessWidget {
   final void Function(int current, int total)? onFinderResult;
   final ValueChanged<BrowserContextElement>? onContextMenu;
   final ValueChanged<String>? onSearchSelectedText;
+  final ValueChanged<bool>? onFullScreen;
   final VoidCallback onSync;
 
   const BrowserTabViewport({
@@ -31,6 +32,7 @@ class BrowserTabViewport extends StatelessWidget {
     this.onFinderResult,
     this.onContextMenu,
     this.onSearchSelectedText,
+    this.onFullScreen,
     required this.onSync,
   });
 
@@ -108,6 +110,9 @@ class BrowserTabViewport extends StatelessWidget {
         },
         onSearchSelectedText: (text) {
           if (isActive) onSearchSelectedText?.call(text);
+        },
+        onFullScreen: (fullScreen) {
+          if (isActive) onFullScreen?.call(fullScreen);
         },
       ),
     );
