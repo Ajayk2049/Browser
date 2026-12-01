@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../services/appearance_settings_service.dart';
+import '../widgets/settings_app_bar.dart';
 
 /// Screen for adjusting web and reader font size factor (Figma 2581 Dark / 2620 Light).
 /// Complies with rules.md §13, §29.2 (< 300 lines).
@@ -54,33 +54,11 @@ class _TextSizeSettingsScreenState extends State<TextSizeSettingsScreen> {
 
     return Scaffold(
       backgroundColor: scaffoldBg,
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(60.0),
-        child: SafeArea(
-          child: Container(
-            height: 60.0,
-            padding: const EdgeInsets.symmetric(horizontal: 16.0),
-            child: Row(
-              children: [
-                _buildBackButton(context, isDark),
-                const Expanded(
-                  child: Center(
-                    child: Text(
-                      'Text Size',
-                      style: TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 17.0,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: -0.2,
-                      ),
-                    ),
-                  ),
-                ),
-                _buildSaveButton(primaryTextColor),
-              ],
-            ),
-          ),
-        ),
+      appBar: SettingsAppBar(
+        title: 'Text Size',
+        showSearch: false,
+        onBack: () => Navigator.of(context).maybePop(),
+        customTrailing: _buildSaveButton(primaryTextColor),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 32.0),
@@ -196,30 +174,6 @@ class _TextSizeSettingsScreenState extends State<TextSizeSettingsScreen> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildBackButton(BuildContext context, bool isDark) {
-    return GestureDetector(
-      onTap: () => Navigator.of(context).maybePop(),
-      child: Container(
-        width: 36.0,
-        height: 36.0,
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF161B26) : const Color(0xFFF1F5F9),
-          borderRadius: BorderRadius.circular(10.0),
-          border: Border.all(
-            color: isDark ? const Color(0xFF272E3F) : const Color(0xFFE2E8F0),
-            width: 1.0,
-          ),
-        ),
-        alignment: Alignment.center,
-        child: Icon(
-          PhosphorIcons.caretLeft,
-          size: 18.0,
-          color: isDark ? Colors.white : const Color(0xFF0F172A),
-        ),
       ),
     );
   }

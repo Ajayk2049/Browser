@@ -557,6 +557,93 @@ void main() {
       expect(find.text('Universal limit for all downloads'), findsOneWidget);
       expect(find.byType(Slider), findsOneWidget);
     });
+
+    testWidgets('DownloadsScreen 3-dots opens parallel parts sheet and saves the choice', (tester) async {
+      const channel = MethodChannel('com.dab/downloader');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getAllDownloads' || call.method == 'getStorageInfo') return null;
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+      await DownloadPreferencesService.instance.setParts(4);
+
+      await tester.pumpWidget(const MaterialApp(home: DownloadsScreen()));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(PhosphorIcons.dotsThreeVertical));
+      await tester.pumpAndSettle();
+      expect(find.text('Download parts (4)'), findsOneWidget);
+      await tester.tap(find.text('Download parts (4)'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Parallel download parts'), findsOneWidget);
+      expect(find.byKey(const Key('download_parts_16')), findsOneWidget);
+      final partsOption = find.byKey(const Key('download_parts_6'));
+      await tester.ensureVisible(partsOption);
+      await tester.tap(partsOption);
+      await tester.pumpAndSettle();
+      expect(DownloadPreferencesService.instance.parts, 6);
+
+      await DownloadPreferencesService.instance.setParts(4);
+    });
+
+    testWidgets('DownloadsScreen 3-dots opens concurrent downloads sheet and saves the choice', (tester) async {
+      const channel = MethodChannel('com.dab/downloader');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getAllDownloads' || call.method == 'getStorageInfo') return null;
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+      await DownloadPreferencesService.instance.setMaxConcurrent(3);
+
+      await tester.pumpWidget(const MaterialApp(home: DownloadsScreen()));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(PhosphorIcons.dotsThreeVertical));
+      await tester.pumpAndSettle();
+      expect(find.text('Concurrent downloads (3)'), findsOneWidget);
+      await tester.tap(find.text('Concurrent downloads (3)'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Concurrent downloads'), findsOneWidget);
+      final concurrentOption = find.byKey(const Key('download_parts_6'));
+      await tester.ensureVisible(concurrentOption);
+      await tester.tap(concurrentOption);
+      await tester.pumpAndSettle();
+      expect(DownloadPreferencesService.instance.maxConcurrent, 6);
+
+      await DownloadPreferencesService.instance.setMaxConcurrent(3);
+    });
+
+    testWidgets('DirectDownloadDetailsScreen reflects server resume capability', (tester) async {
+      const task = DownloadTask(
+        id: 'no-resume',
+        url: 'https://example.com/video.mp4',
+        destinationPath: '/storage/emulated/0/Download/video.mp4',
+        totalBytes: 20 * 1024 * 1024,
+        downloadedBytes: 20 * 1024 * 1024,
+        progress: 1.0,
+        status: DownloadStatus.completed,
+        supportsRanges: false,
+      );
+
+      await tester.pumpWidget(const MaterialApp(home: DirectDownloadDetailsScreen(initialTask: task)));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Resume support'), findsOneWidget);
+      expect(find.text('No'), findsOneWidget);
+    });
+
+    test('DownloadTask parses supportsRanges from the native map', () {
+      final task = DownloadTask.fromMap({
+        'id': 'range-capability',
+        'url': 'https://example.com/file.zip',
+        'destinationPath': 'file.zip',
+        'supportsRanges': false,
+      });
+      expect(task.supportsRanges, isFalse);
+      expect(task.toMap()['supportsRanges'], isFalse);
+    });
   });
 }
 

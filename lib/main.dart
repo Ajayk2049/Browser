@@ -39,6 +39,7 @@ void main() async {
       SearchEngineSettingsService.instance.init(),
       AppearanceSettingsService.instance.init(),
       SitePermissionsService.instance.init(),
+      DownloadPreferencesService.instance.init(),
     ]);
   });
 }

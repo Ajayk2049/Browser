@@ -17,6 +17,7 @@ class DownloadTask {
   final DownloadStatus status;
   final String? errorMessage, dateLabel, finalUrl, audioUrl, referer;
   final bool isTorrent;
+  final bool? supportsRanges;
   final List<double>? segmentProgresses;
 
   const DownloadTask({
@@ -44,6 +45,7 @@ class DownloadTask {
     this.audioUrl,
     this.referer,
     this.segmentProgresses,
+    this.supportsRanges,
   });
 
   static String formatSpeed(int bps) {
@@ -124,6 +126,7 @@ class DownloadTask {
       audioUrl: map['audioUrl'] as String?,
       referer: map['referer'] as String?,
       audioBytes: (map['audioBytes'] as num?)?.toInt() ?? 0,
+      supportsRanges: map['supportsRanges'] as bool?,
       segmentProgresses: (map['segmentProgresses'] as List<dynamic>?)?.map((e) => (e as num).toDouble()).toList(),
     );
   }
@@ -152,6 +155,7 @@ class DownloadTask {
         'finalUrl': finalUrl,
         'audioUrl': audioUrl,
         'referer': referer,
+        'supportsRanges': supportsRanges,
         'segmentProgresses': segmentProgresses,
       };
 
@@ -179,6 +183,7 @@ class DownloadTask {
     String? finalUrl,
     String? audioUrl,
     String? referer,
+    bool? supportsRanges,
     List<double>? segmentProgresses,
   }) {
     final dBytes = downloadedBytes ?? this.downloadedBytes;
@@ -208,6 +213,7 @@ class DownloadTask {
       finalUrl: finalUrl ?? this.finalUrl,
       audioUrl: audioUrl ?? this.audioUrl,
       referer: referer ?? this.referer,
+      supportsRanges: supportsRanges ?? this.supportsRanges,
       segmentProgresses: segmentProgresses ?? this.segmentProgresses,
     );
   }

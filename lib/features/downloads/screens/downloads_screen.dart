@@ -7,11 +7,13 @@ import '../../../theme/tokens/app_radius.dart';
 import '../../../theme/tokens/app_spacing.dart';
 import '../../../theme/tokens/app_typography.dart';
 import '../models/download_task.dart';
+import '../services/download_preferences_service.dart';
 import '../services/download_service.dart';
 import '../utils/url_metadata_helper.dart';
 import '../widgets/add_download_dialog.dart';
 import '../widgets/delete_download_dialog.dart';
 import '../widgets/download_detail_components.dart';
+import '../widgets/download_parts_dialog.dart';
 import '../widgets/download_speed_dial_fab.dart';
 import '../widgets/download_storage_card.dart';
 import '../widgets/download_task_card.dart';
@@ -44,6 +46,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     super.initState();
     _loadInitialTasks();
     _sub = _service.downloadUpdates.listen(_onTaskUpdate);
+    unawaited(_service.setMaxConcurrentDownloads(DownloadPreferencesService.instance.maxConcurrent));
   }
 
   void _onTaskUpdate(DownloadTask task) {
@@ -189,11 +192,29 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                 isDark: isDark,
                 items: [
                   PopupMenuItem(
+                    value: 'download_parts',
+                    child: Text('Download parts (${DownloadPreferencesService.instance.parts})', style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600, color: fgColor)),
+                  ),
+                  PopupMenuItem(
+                    value: 'download_concurrency',
+                    child: Text('Concurrent downloads (${DownloadPreferencesService.instance.maxConcurrent})', style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600, color: fgColor)),
+                  ),
+                  PopupMenuItem(
                     value: 'download_limit',
                     child: Text('Download speed limit', style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600, color: fgColor)),
                   ),
                 ],
-                onSelected: (_) async {
+                onSelected: (value) async {
+                  if (value == 'download_parts') {
+                    await DownloadPartsDialog.show(context);
+                    if (mounted) setState(() {});
+                    return;
+                  }
+                  if (value == 'download_concurrency') {
+                    await DownloadConcurrencyDialog.show(context);
+                    if (mounted) setState(() {});
+                    return;
+                  }
                   final limits = await DownloadService().getGlobalSpeedLimits();
                   if (!context.mounted) return;
                   await SpeedLimitDialog.show(context, taskId: null, currentLimitBytes: limits.downloadBytesPerSec);

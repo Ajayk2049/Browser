@@ -40,6 +40,9 @@ class DownloadService : Service() {
                 if (isCritical || (now - lastDb) >= DB_SAVE_INTERVAL_MS) {
                     lastDbSaveTimes[task.id] = now
                     db.upsertTask(task)
+                    try {
+                        synchronized(task.segments) { db.saveSegments(task.id, task.segments) }
+                    } catch (_: Exception) {}
                 }
             }
         }
@@ -82,7 +85,7 @@ class DownloadService : Service() {
 
     fun startDownload(taskId: String, url: String, destinationPath: String, segmentsCount: Int = 8, startNow: Boolean = true, referer: String? = null, totalBytes: Long = -1L, audioUrl: String? = null, audioBytes: Long = 0L, requestHeaders: String? = null) {
         val isTor = TorrentEngine.isMagnetOrTorrent(url); val isYt = url.contains("googlevideo.com") || audioUrl != null
-        val finalSegs = if (isYt) 1 else segmentsCount
+        val finalSegs = if (isYt) 1 else segmentsCount.coerceIn(1, 16)
         val task = allTasks.getOrPut(taskId) { DownloadTask(taskId, url, destinationPath, finalSegs, isTorrent = isTor, referer = referer, totalBytes = totalBytes, audioUrl = audioUrl, audioBytes = audioBytes, requestHeaders = requestHeaders) }
         if (totalBytes > 0 && task.totalBytes <= 0) task.totalBytes = totalBytes
         if (referer != null) task.referer = referer; if (audioUrl != null) task.audioUrl = audioUrl
@@ -97,9 +100,7 @@ class DownloadService : Service() {
     @Synchronized
     private fun enqueueTask(task: DownloadTask, forceRestart: Boolean = false) {
         val running = activeEngines.values.count { it.task.status in listOf(DownloadStatus.DOWNLOADING, DownloadStatus.CONNECTING) } + activeTorrentEngines.values.count { it.task.status in listOf(DownloadStatus.DOWNLOADING, DownloadStatus.CONNECTING) }
-        val host = getHost(task.finalUrl ?: task.url)
-        val hostRunning = if (host.isEmpty()) 0 else activeEngines.values.count { it.task.status in listOf(DownloadStatus.DOWNLOADING, DownloadStatus.CONNECTING) && getHost(it.task.finalUrl ?: it.task.url) == host }
-        if (running < maxConcurrentDownloads && hostRunning < 2) {
+        if (running < maxConcurrentDownloads) {
             launchEngine(task, forceRestart = forceRestart)
         } else {
             task.status = DownloadStatus.QUEUED; task.speedBytesPerSec = 0L; if (!taskQueue.contains(task.id)) taskQueue.add(task.id); db.upsertTask(task); dispatchProgress(task, isStateChange = true)
@@ -166,12 +167,19 @@ class DownloadService : Service() {
             Log.d("DLREFRESH", "updateTaskUrls probe id=$taskId len=${probe.contentLength} ranges=${probe.supportsRanges} err=${probe.errorMessage}")
             val newStreamLen = probe.contentLength
             if (newStreamLen <= 0 || probe.errorMessage != null) { Log.e("DLREFRESH", "updateTaskUrls: probe rejected link for $taskId (len=$newStreamLen err=${probe.errorMessage})"); return@withContext false }
+            task.supportsRanges = probe.supportsRanges
             val oldStreamLen = if (task.audioBytes > 0 && task.totalBytes > task.audioBytes) task.totalBytes - task.audioBytes else task.totalBytes
-            if (oldStreamLen > 0 && newStreamLen != oldStreamLen) {
+            if (!probe.supportsRanges) {
+                task.forceSingleThread = true
+                try { File("${task.destinationPath}.part").delete(); File("${task.destinationPath}.audio.part").delete() } catch (_: Exception) {}
+                task.downloadedBytes = 0L; task.totalBytes = newStreamLen + task.audioBytes; task.segments.clear()
+                task.segments.add(DownloadSegment(0, 0, newStreamLen - 1))
+            } else if (oldStreamLen > 0 && newStreamLen != oldStreamLen) {
+                task.forceSingleThread = false
                 Log.w("DLREFRESH", "updateTaskUrls: length mismatch ($oldStreamLen vs $newStreamLen), resetting part")
                 try { File("${task.destinationPath}.part").delete(); File("${task.destinationPath}.audio.part").delete() } catch (_: Exception) {}
                 task.downloadedBytes = 0L; task.totalBytes = newStreamLen + task.audioBytes; task.segments.clear()
-                val cnt = if (newStreamLen < 5 * 1024 * 1024) 1 else task.segmentsCount.coerceIn(1, 6); val chunk = newStreamLen / cnt
+                val cnt = if (newStreamLen < 5 * 1024 * 1024) 1 else task.segmentsCount.coerceIn(1, 16); val chunk = newStreamLen / cnt
                 for (i in 0 until cnt) task.segments.add(DownloadSegment(i, i * chunk, if (i == cnt - 1) newStreamLen - 1 else (i + 1) * chunk - 1))
             }
         } else {
@@ -192,17 +200,13 @@ class DownloadService : Service() {
     private fun processQueue() {
         val running = activeEngines.values.count { it.task.status in listOf(DownloadStatus.DOWNLOADING, DownloadStatus.CONNECTING) }
         var slots = maxConcurrentDownloads - running
-        val delayed = mutableListOf<String>()
         while (slots > 0 && taskQueue.isNotEmpty()) {
             val nextId = taskQueue.poll() ?: break
             val next = allTasks[nextId]
             if (next != null && next.status == DownloadStatus.QUEUED) {
-                val host = getHost(next.finalUrl ?: next.url)
-                val hostRunning = if (host.isEmpty()) 0 else activeEngines.values.count { it.task.status in listOf(DownloadStatus.DOWNLOADING, DownloadStatus.CONNECTING) && getHost(it.task.finalUrl ?: it.task.url) == host }
-                if (hostRunning < 2) { launchEngine(next); slots-- } else delayed.add(nextId)
+                launchEngine(next); slots--
             }
         }
-        taskQueue.addAll(delayed)
     }
 
     fun pauseDownload(taskId: String) {

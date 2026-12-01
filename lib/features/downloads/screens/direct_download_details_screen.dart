@@ -246,7 +246,12 @@ class _DirectDownloadDetailsScreenState extends State<DirectDownloadDetailsScree
           DownloadDetailComponents.buildDivider(borderColor),
           DownloadDetailComponents.buildDetailRow('Added', _task.dateLabel ?? 'Today', fgColor, subColor),
           DownloadDetailComponents.buildDivider(borderColor),
-          DownloadDetailComponents.buildDetailRow('Resume support', 'Yes', fgColor, subColor),
+          DownloadDetailComponents.buildDetailRow(
+            'Resume support',
+            _task.supportsRanges == false ? 'No' : (_task.supportsRanges == true ? 'Yes' : 'Unknown'),
+            fgColor,
+            subColor,
+          ),
         ],
       ),
     );

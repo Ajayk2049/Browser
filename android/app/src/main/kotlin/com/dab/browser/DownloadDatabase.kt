@@ -5,7 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-class DownloadDatabase(context: Context) : SQLiteOpenHelper(context, "downloads.db", null, 5) {
+class DownloadDatabase(context: Context) : SQLiteOpenHelper(context, "downloads.db", null, 6) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""
@@ -26,7 +26,8 @@ class DownloadDatabase(context: Context) : SQLiteOpenHelper(context, "downloads.
                 referer TEXT,
                 audio_url TEXT,
                 audio_bytes INTEGER NOT NULL DEFAULT 0,
-                request_headers TEXT
+                request_headers TEXT,
+                supports_ranges INTEGER
             )
         """.trimIndent())
 
@@ -59,6 +60,9 @@ class DownloadDatabase(context: Context) : SQLiteOpenHelper(context, "downloads.
             try { db.execSQL("ALTER TABLE tasks ADD COLUMN upload_limit INTEGER NOT NULL DEFAULT 0") } catch (_: Exception) {}
             try { db.execSQL("ALTER TABLE tasks ADD COLUMN elapsed_ms INTEGER NOT NULL DEFAULT 0") } catch (_: Exception) {}
         }
+        if (oldVersion < 6) {
+            try { db.execSQL("ALTER TABLE tasks ADD COLUMN supports_ranges INTEGER") } catch (_: Exception) {}
+        }
     }
 
     @Synchronized
@@ -83,6 +87,7 @@ class DownloadDatabase(context: Context) : SQLiteOpenHelper(context, "downloads.
             put("audio_url", task.audioUrl)
             put("audio_bytes", task.audioBytes)
             put("request_headers", task.requestHeaders)
+            if (task.supportsRanges == null) putNull("supports_ranges") else put("supports_ranges", if (task.supportsRanges == true) 1 else 0)
         }
         db.insertWithOnConflict("tasks", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
     }
@@ -92,6 +97,7 @@ class DownloadDatabase(context: Context) : SQLiteOpenHelper(context, "downloads.
         val db = writableDatabase
         db.beginTransaction()
         try {
+            db.delete("segments", "task_id = ?", arrayOf(taskId))
             for (seg in segments) {
                 val cv = ContentValues().apply {
                     put("task_id", taskId)
@@ -132,6 +138,7 @@ class DownloadDatabase(context: Context) : SQLiteOpenHelper(context, "downloads.
                 val audioUrl = c.getColumnIndex("audio_url").takeIf { it >= 0 }?.let { c.getString(it) }
                 val audioBytes = c.getColumnIndex("audio_bytes").takeIf { it >= 0 }?.let { c.getLong(it) } ?: 0L
                 val requestHeaders = c.getColumnIndex("request_headers").takeIf { it >= 0 }?.let { c.getString(it) }
+                val supportsRanges = c.getColumnIndex("supports_ranges").takeIf { it >= 0 && !c.isNull(it) }?.let { c.getInt(it) != 0 }
 
                 val status = try {
                     DownloadStatus.valueOf(statusStr)
@@ -158,7 +165,8 @@ class DownloadDatabase(context: Context) : SQLiteOpenHelper(context, "downloads.
                     referer = referer,
                     audioUrl = audioUrl,
                     audioBytes = audioBytes,
-                    requestHeaders = requestHeaders
+                    requestHeaders = requestHeaders,
+                    supportsRanges = supportsRanges
                 )
 
                 // Load segments for this task

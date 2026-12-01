@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import '../services/download_preferences_service.dart';
 import '../services/download_service.dart';
 import '../utils/download_file_icons.dart';
 import '../utils/url_metadata_helper.dart';
@@ -308,7 +309,7 @@ class _AddDownloadDialogState extends State<AddDownloadDialog> {
       taskId: '${DateTime.now().millisecondsSinceEpoch}_${DateTime.now().microsecond}',
       url: rawUrl,
       destinationPath: dest,
-      segmentsCount: 4,
+      segmentsCount: _supportsResume ? DownloadPreferencesService.instance.parts : 1,
       startNow: startNow,
       referer: ref.isNotEmpty ? ref : null,
       totalBytes: _resolvedTotalBytes > 0 ? _resolvedTotalBytes : null,

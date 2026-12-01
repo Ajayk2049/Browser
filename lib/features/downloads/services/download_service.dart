@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../browser/services/youtube_downloader.dart';
 import '../../browser/services/youtube_grabber_service.dart';
 import '../models/download_task.dart';
+import 'download_preferences_service.dart';
 
 /// Platform channel wrapper providing control and progress streaming
 /// for native Android downloads (YouTube included: fresh stream URLs are
@@ -156,6 +157,9 @@ class DownloadService {
     String? videoId, String? videoItag, String? audioItag, bool audioOnly = false,
     Map<String, String>? headers,
   }) async {
+    try {
+      await setMaxConcurrentDownloads(DownloadPreferencesService.instance.maxConcurrent);
+    } catch (_) {}
     final vId = videoId ?? YoutubeGrabberService.extractVideoId(url, referer: referer);
     final isYt = vId != null || url.contains('googlevideo.com') || audioUrl != null;
 

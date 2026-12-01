@@ -14,14 +14,18 @@ enum class DownloadStatus {
 
 class LinkExpiredException(msg: String = "LINK_EXPIRED") : Exception(msg)
 
+/** Server ignored/rejected a byte-range request; the engine should restart as one stream. */
+class RangeUnsupportedException(msg: String = "Server lacks range support") : Exception(msg)
+
 data class DownloadSegment(
     val index: Int,
     val startByte: Long,
     val endByte: Long,
-    @Volatile var downloadedBytes: Long = 0L
+    @Volatile var downloadedBytes: Long = 0L,
+    @Volatile var ended: Boolean = false
 ) {
-    val totalBytes: Long get() = if (endByte >= startByte) (endByte - startByte + 1) else 0L
-    val isFinished: Boolean get() = downloadedBytes >= totalBytes
+    val totalBytes: Long get() = if (endByte != Long.MAX_VALUE && endByte >= startByte) (endByte - startByte + 1) else 0L
+    val isFinished: Boolean get() = ended || (endByte != Long.MAX_VALUE && downloadedBytes >= totalBytes)
 }
 
 data class DownloadTask(
@@ -48,6 +52,8 @@ data class DownloadTask(
     @Volatile var audioUrl: String? = null,
     @Volatile var audioBytes: Long = 0L,
     @Volatile var requestHeaders: String? = null,
+    @Volatile var supportsRanges: Boolean? = null,
+    @Volatile var forceSingleThread: Boolean = false,
     val segments: MutableList<DownloadSegment> = mutableListOf()
 ) {
     val progress: Double
@@ -97,6 +103,7 @@ data class DownloadTask(
             "audioUrl" to audioUrl,
             "audioBytes" to audioBytes,
             "requestHeaders" to requestHeaders,
+            "supportsRanges" to supportsRanges,
             "segmentProgresses" to segmentList
         )
     }
