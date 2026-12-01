@@ -269,11 +269,19 @@ class DownloadEngine(
         val isYtAudioOnly = isYt && task.audioUrl == null &&
             (task.url.contains("mime=audio") || task.url.contains("mime%3Daudio")) &&
             segment.endByte != Long.MAX_VALUE
+        // googlevideo paces long-lived streams after the initial burst. Bounded
+        // 8 MB ranges reset that burst and measured ~8x faster than one open stream.
+        val maxSliceBytes = when {
+            isYtAudioOnly -> 1_048_576L
+            isYt -> 8L * 1024L * 1024L
+            else -> 0L
+        }
+        Log.d("DLREFRESH", "segment ${task.id} isYt=$isYt audioOnly=$isYtAudioOnly slice=$maxSliceBytes")
         streamSequentially(
             label = "video",
             raf = raf,
             isYt = isYt,
-            maxSliceBytes = if (isYtAudioOnly) 1_048_576L else 0L,
+            maxSliceBytes = maxSliceBytes,
             urlProvider = { task.finalUrl ?: task.url },
             offsetProvider = { segment.startByte + segment.downloadedBytes },
             remainingProvider = {

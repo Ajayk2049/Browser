@@ -220,6 +220,18 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
+                "solveNChallenge" -> {
+                    val modules = call.argument<String>("modules") ?: ""
+                    val jsCall = call.argument<String>("call") ?: ""
+                    if (modules.isBlank() || jsCall.isBlank()) {
+                        result.success(null)
+                    } else {
+                        CoroutineScope(Dispatchers.IO).launch {
+                            val solved = NChallengeSolver.solve(applicationContext, modules, jsCall)
+                            withContext(Dispatchers.Main) { result.success(solved) }
+                        }
+                    }
+                }
                 "failDownload" -> {                    val id = call.argument<String>("taskId") ?: ""; val reason = call.argument<String>("reason") ?: "Download failed"
                     DownloadService.allTasks[id]?.let { it.status = DownloadStatus.FAILED; it.errorMessage = reason; downloadService?.db?.upsertTask(it); DownloadService.dispatchProgress(it, isStateChange = true) }
                     result.success(true)

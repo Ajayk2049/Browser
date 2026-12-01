@@ -3,6 +3,7 @@ import 'dart:isolate';
 import 'package:flutter/foundation.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'youtube_downloader.dart';
+import 'n_challenge_solver.dart';
 import '../widgets/media_grabber_sheet.dart';
 
 /// Resolves direct YouTube streams via Snaptube's multi-client InnerTube recipe
@@ -78,11 +79,17 @@ class YoutubeGrabberService {
           videoId, targetVideoItag, targetAudioItag, tokens.visitorData, tokens.poToken,
         ),
       );
-      if (picked[0] == null) {
+      var fixed = picked;
+      try {
+        fixed = await NChallengeSolver.instance.rewritePicked(videoId, picked);
+      } catch (e) {
+        debugPrint('[N] refresh rewrite skipped: $e');
+      }
+      if (fixed[0] == null) {
         debugPrint('[DLREFRESH] itag $targetVideoItag not found in refreshed manifest');
         return null;
       }
-      return (videoUrl: picked[0]!, audioUrl: picked[2]);
+      return (videoUrl: fixed[0]!, audioUrl: fixed[2]);
     } catch (e) {
       debugPrint('[DLREFRESH] Error refreshing streams for $videoId: $e');
       return null;
@@ -112,9 +119,17 @@ class YoutubeGrabberService {
     final targetId = vId ?? url;
     try {
       final tokens = await YoutubeDownloader.fetchSessionTokens(targetId);
-      final items = await Isolate.run(
+      var items = await Isolate.run(
         () => _extractStreamsIsolated(targetId, tokens.visitorData, tokens.poToken),
       );
+      final rewriteId = vId ?? (targetId.length == 11 ? targetId : extractVideoId(targetId));
+      if (rewriteId != null) {
+        try {
+          items = await _rewriteN(rewriteId, items);
+        } catch (e) {
+          debugPrint('[N] item rewrite skipped: $e');
+        }
+      }
       for (final item in items) {
         if (item.videoId != null) {
           recordVideoId(item.url, item.videoId!);
@@ -130,6 +145,38 @@ class YoutubeGrabberService {
       debugPrint('YoutubeGrabberService error extracting $url: $e');
       return [];
     }
+  }
+
+  /// Rewrites `n` challenges on video and audio URLs before items are cached
+  /// or shown. If solving is unavailable the original URLs are kept.
+  static Future<List<DetectedMedia>> _rewriteN(String videoId, List<DetectedMedia> items) async {
+    if (items.isEmpty) return items;
+    final urls = <String>{};
+    for (final item in items) {
+      urls.add(item.url);
+      if (item.audioUrl != null) urls.add(item.audioUrl!);
+    }
+    final fixed = await NChallengeSolver.instance.rewriteUrls(videoId, urls);
+    return [
+      for (final item in items)
+        DetectedMedia(
+          url: fixed[item.url] ?? item.url,
+          audioUrl: item.audioUrl == null ? null : fixed[item.audioUrl!] ?? item.audioUrl,
+          audioBytes: item.audioBytes,
+          referer: item.referer,
+          title: item.title,
+          type: item.type,
+          quality: item.quality,
+          size: item.size,
+          format: item.format,
+          totalBytes: item.totalBytes,
+          videoId: item.videoId,
+          videoItag: item.videoItag,
+          audioItag: item.audioItag,
+          headers: item.headers,
+          sniffed: item.sniffed,
+        ),
+    ];
   }
 
   static String _sizeLabel(int? bytes) =>

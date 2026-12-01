@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
+import 'n_challenge_solver.dart';
 
 /// Snaptube-style multi-client InnerTube resolver with Kotlin BotGuard PoToken.
 /// Zero yt-dlp dependency: all player JSON parsing runs in background isolates.
@@ -97,9 +98,15 @@ class YoutubeDownloader {
     for (var attempt = 0; attempt < 3; attempt++) {
       try {
         final tokens = await fetchSessionTokens(videoId);
-        return await Isolate.run(
+        final picked = await Isolate.run(
           () => resolveWithTokens(videoId, videoItag, audioItag, tokens.visitorData, tokens.poToken),
         );
+        try {
+          return await NChallengeSolver.instance.rewritePicked(videoId, picked);
+        } catch (e) {
+          debugPrint('[N] resolve rewrite skipped: $e');
+          return picked;
+        }
       } catch (e) {
         lastErr = e;
       }

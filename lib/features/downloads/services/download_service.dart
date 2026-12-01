@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import '../../browser/services/n_challenge_solver.dart';
 import '../../browser/services/youtube_downloader.dart';
 import '../../browser/services/youtube_grabber_service.dart';
 import '../models/download_task.dart';
@@ -103,19 +104,31 @@ class DownloadService {
 
     // Sniffed page-session URLs are already attested for this device.
     if (p.url.contains('googlevideo.com')) {
+      var startUrl = p.url;
+      var startAudio = p.providedAudioUrl;
+      try {
+        final fixed = await NChallengeSolver.instance.rewriteUrls(p.videoId, [
+          p.url,
+          ?startAudio,
+        ]);
+        startUrl = fixed[p.url] ?? p.url;
+        if (startAudio != null) startAudio = fixed[startAudio] ?? startAudio;
+      } catch (e) {
+        debugPrint('[N] direct URL solve skipped: $e');
+      }
       var est = p.estBytes;
       if (est <= 0) {
-        final probe = await probeUrl(p.url, referer: p.referer);
+        final probe = await probeUrl(startUrl, referer: p.referer);
         est = (probe?['contentLength'] as num?)?.toInt() ?? -1;
         if (p.canceled) return;
       }
       final ref = 'https://www.youtube.com/watch?v=${p.videoId}#itag=${p.videoItag}:${p.audioItag ?? ''}';
       try {
         await _methodChannel.invokeMethod<bool>('startDownload', {
-          'taskId': taskId, 'url': p.url, 'destinationPath': p.destinationPath,
+          'taskId': taskId, 'url': startUrl, 'destinationPath': p.destinationPath,
           'segmentsCount': 1, 'startNow': p.startNow, 'referer': ref,
           'totalBytes': est > 0 ? est : -1,
-          'audioUrl': ?p.providedAudioUrl, 'audioBytes': p.providedAudioBytes,
+          'audioUrl': ?startAudio, 'audioBytes': p.providedAudioBytes,
         });
         _ytPending.remove(taskId); // native task now owns this id
       } catch (e) {
