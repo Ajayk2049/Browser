@@ -576,11 +576,12 @@ void main() {
       await tester.tap(find.text('Download parts (4)'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Parallel download parts'), findsOneWidget);
+      expect(find.text('Download parts'), findsOneWidget);
+      expect(find.byKey(const Key('download_parts_10')), findsOneWidget);
       expect(find.byKey(const Key('download_parts_16')), findsOneWidget);
-      final partsOption = find.byKey(const Key('download_parts_6'));
-      await tester.ensureVisible(partsOption);
-      await tester.tap(partsOption);
+      await tester.tap(find.byKey(const Key('download_parts_6')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('download_parts_apply')));
       await tester.pumpAndSettle();
       expect(DownloadPreferencesService.instance.parts, 6);
 
@@ -606,11 +607,37 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Concurrent downloads'), findsOneWidget);
-      final concurrentOption = find.byKey(const Key('download_parts_6'));
-      await tester.ensureVisible(concurrentOption);
-      await tester.tap(concurrentOption);
+      await tester.tap(find.byKey(const Key('download_parts_6')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('download_concurrency_apply')));
       await tester.pumpAndSettle();
       expect(DownloadPreferencesService.instance.maxConcurrent, 6);
+
+      await DownloadPreferencesService.instance.setMaxConcurrent(3);
+    });
+
+    testWidgets('Concurrent downloads slider can be dragged to Unlimited', (tester) async {
+      const channel = MethodChannel('com.dab/downloader');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getAllDownloads' || call.method == 'getStorageInfo') return null;
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+      await DownloadPreferencesService.instance.setMaxConcurrent(3);
+
+      await tester.pumpWidget(const MaterialApp(home: DownloadsScreen()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(PhosphorIcons.dotsThreeVertical));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Concurrent downloads (3)'));
+      await tester.pumpAndSettle();
+
+      await tester.drag(find.byType(Slider), const Offset(1000, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('Unlimited'), findsWidgets);
+      await tester.tap(find.byKey(const Key('download_concurrency_apply')));
+      await tester.pumpAndSettle();
+      expect(DownloadPreferencesService.instance.maxConcurrent, DownloadPreferencesService.unlimitedConcurrent);
 
       await DownloadPreferencesService.instance.setMaxConcurrent(3);
     });

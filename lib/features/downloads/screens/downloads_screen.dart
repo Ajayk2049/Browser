@@ -197,7 +197,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                   ),
                   PopupMenuItem(
                     value: 'download_concurrency',
-                    child: Text('Concurrent downloads (${DownloadPreferencesService.instance.maxConcurrent})', style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600, color: fgColor)),
+                    child: Text('Concurrent downloads (${DownloadPreferencesService.instance.maxConcurrentLabel})', style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600, color: fgColor)),
                   ),
                   PopupMenuItem(
                     value: 'download_limit',

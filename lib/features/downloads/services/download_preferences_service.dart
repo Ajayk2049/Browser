@@ -15,7 +15,9 @@ class DownloadPreferencesService extends ChangeNotifier {
   static const int maxParts = 16;
   static const int defaultMaxConcurrent = 3;
   static const int minMaxConcurrent = 1;
-  static const int maxMaxConcurrent = 6;
+  static const int maxFiniteConcurrent = 10;
+  static const int unlimitedConcurrent = 999;
+  static const int maxMaxConcurrent = unlimitedConcurrent;
 
   int _parts = defaultParts;
   int _maxConcurrent = defaultMaxConcurrent;
@@ -23,6 +25,7 @@ class DownloadPreferencesService extends ChangeNotifier {
 
   int get parts => _parts;
   int get maxConcurrent => _maxConcurrent;
+  String get maxConcurrentLabel => _maxConcurrent > maxFiniteConcurrent ? 'Unlimited' : '$_maxConcurrent';
 
   Future<void> init() async {
     if (_isInitialized) return;

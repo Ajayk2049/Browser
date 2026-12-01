@@ -1,290 +1,303 @@
 import 'package:flutter/material.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
-import '../../../theme/tokens/app_spacing.dart';
 import '../services/download_preferences_service.dart';
 import '../services/download_service.dart';
-import 'download_start_dossier.dart';
 
-/// Bottom sheet for choosing how many parallel connections a new download may use.
+/// Compact parts picker matching the Download Speed sheet layout.
 class DownloadPartsDialog {
   DownloadPartsDialog._();
 
   static Future<int?> show(BuildContext context) {
     return _showPerformanceSheet(
       context,
-      icon: PhosphorIcons.arrowsDownUp,
-      title: 'Parallel download parts',
-      subtitle: 'Choose how many connections new downloads may use (1–16).',
-      options: const [1, 2, 4, 6, 8, 12, 16],
-      selected: DownloadPreferencesService.instance.parts,
-      titleFor: (parts) => parts == 1 ? '1 part' : '$parts parts',
-      subtitleFor: (parts) {
-        if (parts == 1) return 'Single connection — maximum server compatibility';
-        if (parts == 2) return 'Light parallel download';
-        if (parts == 4) return 'Recommended for most files';
-        if (parts == 6) return 'High parallel download';
-        if (parts == 8) return 'Faster parallel download';
-        if (parts == 12) return 'Aggressive parallel download';
-        return 'Maximum parallel connections — may be throttled';
-      },
-      note: 'YouTube videos, files under 5 MB and servers without range support always use 1 part. Torrents use their own engine. Existing tasks keep their current part layout.',
-      onSelected: DownloadPreferencesService.instance.setParts,
+      _PerformanceConfig(
+        icon: PhosphorIcons.arrowsDownUp,
+        title: 'Download parts',
+        subtitle: 'Connections used per new download',
+        min: DownloadPreferencesService.minParts,
+        max: DownloadPreferencesService.maxParts,
+        initial: DownloadPreferencesService.instance.parts,
+        presets: const [1, 2, 4, 6, 8, 10, 12, 16],
+        valueLabel: (value) => value == 1 ? '1 part' : '$value parts',
+        presetKey: (value) => Key('download_parts_$value'),
+        applyKey: const Key('download_parts_apply'),
+        onApply: DownloadPreferencesService.instance.setParts,
+      ),
     );
   }
 }
 
-/// Bottom sheet for limiting how many download tasks run simultaneously.
+/// Compact concurrent-download picker matching the Download Speed sheet layout.
 class DownloadConcurrencyDialog {
   DownloadConcurrencyDialog._();
 
   static Future<int?> show(BuildContext context) {
     return _showPerformanceSheet(
       context,
-      icon: PhosphorIcons.stack,
-      title: 'Concurrent downloads',
-      subtitle: 'How many downloads can run at the same time.',
-      options: const [1, 2, 3, 4, 6],
-      selected: DownloadPreferencesService.instance.maxConcurrent,
-      titleFor: (value) => value == 1 ? '1 download' : '$value downloads',
-      subtitleFor: (value) {
-        if (value == 1) return 'One task at a time — lowest server pressure';
-        if (value == 2) return 'Two tasks at a time';
-        if (value == 3) return 'Balanced for most connections';
-        if (value == 4) return 'Faster total throughput';
-        return 'Maximum concurrent tasks — may be throttled';
-      },
-      note: 'Each download still uses its own part count. Raise this for maximum total throughput; lower it if your network or server starts throttling.',
-      onSelected: (value) async {
-        await DownloadPreferencesService.instance.setMaxConcurrent(value);
-        try {
-          await DownloadService().setMaxConcurrentDownloads(value);
-        } catch (_) {}
-      },
+      _PerformanceConfig(
+        icon: PhosphorIcons.stack,
+        title: 'Concurrent downloads',
+        subtitle: 'Downloads allowed to run at the same time',
+        min: DownloadPreferencesService.minMaxConcurrent,
+        max: DownloadPreferencesService.maxFiniteConcurrent + 1,
+        initial: DownloadPreferencesService.instance.maxConcurrent > DownloadPreferencesService.maxFiniteConcurrent
+            ? DownloadPreferencesService.maxFiniteConcurrent + 1
+            : DownloadPreferencesService.instance.maxConcurrent.clamp(
+                DownloadPreferencesService.minMaxConcurrent,
+                DownloadPreferencesService.maxFiniteConcurrent,
+              ),
+        presets: const [1, 2, 3, 4, 6],
+        valueLabel: (value) => value > DownloadPreferencesService.maxFiniteConcurrent
+            ? 'Unlimited'
+            : (value == 1 ? '1 download' : '$value downloads'),
+        endLabel: 'Unlimited',
+        presetKey: (value) => Key('download_parts_$value'),
+        applyKey: const Key('download_concurrency_apply'),
+        onApply: (value) async {
+          final concurrency = value > DownloadPreferencesService.maxFiniteConcurrent
+              ? DownloadPreferencesService.unlimitedConcurrent
+              : value;
+          await DownloadPreferencesService.instance.setMaxConcurrent(concurrency);
+          try {
+            await DownloadService().setMaxConcurrentDownloads(concurrency);
+          } catch (_) {}
+        },
+      ),
     );
   }
 }
 
-Future<int?> _showPerformanceSheet(
-  BuildContext context, {
-  required IconData icon,
-  required String title,
-  required String subtitle,
-  required List<int> options,
-  required int selected,
-  required String Function(int) titleFor,
-  required String Function(int) subtitleFor,
-  required String note,
-  required Future<void> Function(int) onSelected,
-}) {
-  return showModalBottomSheet<int>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
-    builder: (_) => _PerformanceSheet(
-      icon: icon,
-      title: title,
-      subtitle: subtitle,
-      options: options,
-      selected: selected,
-      titleFor: titleFor,
-      subtitleFor: subtitleFor,
-      note: note,
-      onSelected: onSelected,
-    ),
-  );
-}
-
-class _PerformanceSheet extends StatelessWidget {
+class _PerformanceConfig {
   final IconData icon;
-  final String title, subtitle, note;
-  final List<int> options;
-  final int selected;
-  final String Function(int) titleFor;
-  final String Function(int) subtitleFor;
-  final Future<void> Function(int) onSelected;
+  final String title, subtitle;
+  final int min, max, initial;
+  final List<int> presets;
+  final String Function(int) valueLabel;
+  final String? endLabel;
+  final Key Function(int) presetKey;
+  final Key applyKey;
+  final Future<void> Function(int) onApply;
 
-  const _PerformanceSheet({
+  const _PerformanceConfig({
     required this.icon,
     required this.title,
     required this.subtitle,
-    required this.options,
-    required this.selected,
-    required this.titleFor,
-    required this.subtitleFor,
-    required this.note,
-    required this.onSelected,
+    required this.min,
+    required this.max,
+    required this.initial,
+    required this.presets,
+    required this.valueLabel,
+    this.endLabel,
+    required this.presetKey,
+    required this.applyKey,
+    required this.onApply,
   });
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = DossierPalette.of(context);
-    final maxHeight = MediaQuery.sizeOf(context).height * 0.85;
-
-    return Container(
-      constraints: BoxConstraints(maxHeight: maxHeight),
-      decoration: BoxDecoration(
-        color: palette.bg,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        border: Border(top: BorderSide(color: palette.border)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(AppSpacing.x4, 10, AppSpacing.x4, 12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(child: DossierHandle(palette: palette)),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Icon(icon, size: 20, color: palette.fg),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: palette.text(size: 17, weight: FontWeight.w800, height: 1.2),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 32,
-                    height: 32,
-                    child: IconButton(
-                      padding: EdgeInsets.zero,
-                      visualDensity: VisualDensity.compact,
-                      tooltip: 'Close',
-                      onPressed: () => Navigator.of(context).pop(),
-                      icon: Icon(PhosphorIcons.x, size: 16, color: palette.sub),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                subtitle,
-                style: palette.text(size: 11.5, weight: FontWeight.w500, color: palette.sub, height: 1.35),
-              ),
-              const SizedBox(height: 14),
-              for (final value in options) ...[
-                _PerformanceOption(
-                  palette: palette,
-                  value: value,
-                  selected: selected == value,
-                  title: titleFor(value),
-                  subtitle: subtitleFor(value),
-                  onTap: () async {
-                    await onSelected(value);
-                    if (context.mounted) Navigator.of(context).pop(value);
-                  },
-                ),
-                if (value != options.last) const SizedBox(height: 8),
-              ],
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                decoration: BoxDecoration(
-                  color: palette.card,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: palette.border),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(PhosphorIcons.info, size: 15, color: palette.sub),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        note,
-                        style: palette.text(size: 10, weight: FontWeight.w500, color: palette.sub, height: 1.4),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
-class _PerformanceOption extends StatelessWidget {
-  final DossierPalette palette;
-  final int value;
-  final bool selected;
-  final String title, subtitle;
-  final VoidCallback onTap;
+Future<int?> _showPerformanceSheet(BuildContext context, _PerformanceConfig config) {
+  return showModalBottomSheet<int>(
+    context: context,
+    backgroundColor: Colors.transparent,
+    isScrollControlled: true,
+    builder: (_) => _PerformanceSheet(config: config),
+  );
+}
 
-  const _PerformanceOption({
-    required this.palette,
-    required this.value,
-    required this.selected,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
+class _PerformanceSheet extends StatefulWidget {
+  final _PerformanceConfig config;
+  const _PerformanceSheet({required this.config});
+
+  @override
+  State<_PerformanceSheet> createState() => _PerformanceSheetState();
+}
+
+class _PerformanceSheetState extends State<_PerformanceSheet> {
+  late int _value;
+
+  @override
+  void initState() {
+    super.initState();
+    _value = widget.config.initial.clamp(widget.config.min, widget.config.max);
+  }
+
+  Future<void> _apply() async {
+    await widget.config.onApply(_value);
+    if (mounted) Navigator.of(context).pop(_value);
+  }
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      key: Key('download_parts_$value'),
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    final config = widget.config;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = isDark ? const Color(0xFF141414) : Colors.white;
+    final fg = isDark ? Colors.white : const Color(0xFF111111);
+    final sub = isDark ? const Color(0xFF9A9A9A) : const Color(0xFF666666);
+    final border = isDark ? const Color(0xFF282828) : const Color(0xFFE6E6E6);
+    final chipBg = isDark ? const Color(0xFF1F1F1F) : const Color(0xFFF3F3F3);
+
+    return SafeArea(
+      top: false,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
         decoration: BoxDecoration(
-          color: selected ? palette.cardStrong : palette.card,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: selected ? palette.fg : palette.border),
+          color: bg,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: border),
         ),
-        child: Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              width: 30,
-              height: 30,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: selected ? palette.primaryBg : palette.cardStrong,
-                shape: BoxShape.circle,
-                border: Border.all(color: selected ? palette.primaryBg : palette.border),
-              ),
-              child: Text(
-                '$value',
-                style: palette.text(
-                  size: 12,
-                  weight: FontWeight.w800,
-                  color: selected ? palette.primaryFg : palette.fg,
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 14),
+                decoration: BoxDecoration(
+                  color: border,
+                  borderRadius: BorderRadius.circular(2),
                 ),
               ),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            Row(
+              children: [
+                Icon(config.icon, size: 18, color: fg),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        config.title,
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: fg,
+                        ),
+                      ),
+                      Text(
+                        config.subtitle,
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 12,
+                          color: sub,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: chipBg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: border),
+                  ),
+                  child: Text(
+                    config.valueLabel(_value),
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: fg,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                activeTrackColor: fg,
+                inactiveTrackColor: border,
+                thumbColor: fg,
+                overlayColor: fg.withValues(alpha: 0.12),
+                trackHeight: 4,
+              ),
+              child: Slider(
+                value: _value.toDouble(),
+                min: config.min.toDouble(),
+                max: config.max.toDouble(),
+                divisions: config.max - config.min,
+                onChanged: (value) => setState(() => _value = value.round()),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    title,
-                    style: palette.text(size: 12.5, weight: FontWeight.w700, height: 1.2),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: palette.text(size: 10, weight: FontWeight.w500, color: palette.sub),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  Text('${config.min}', style: TextStyle(fontSize: 11, color: sub)),
+                  Text(config.endLabel ?? '${config.max}', style: TextStyle(fontSize: 11, color: sub)),
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            Icon(
-              selected ? PhosphorIcons.checkCircle : PhosphorIcons.circle,
-              size: 18,
-              color: selected ? palette.fg : palette.sub.withValues(alpha: 0.5),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: config.presets.map((value) {
+                final selected = _value == value;
+                return InkWell(
+                  key: config.presetKey(value),
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => setState(() => _value = value),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: selected ? fg : chipBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: selected ? fg : border),
+                    ),
+                    child: Text(
+                      config.valueLabel(value),
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: selected ? bg : fg,
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: fg,
+                      side: BorderSide(color: border),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    child: const Text('Cancel'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    key: config.applyKey,
+                    onPressed: _apply,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: fg,
+                      foregroundColor: bg,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    child: const Text('Apply'),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
