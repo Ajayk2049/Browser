@@ -13,7 +13,6 @@ enum BrowserMenuAction {
   fullScreen(PhosphorIcons.arrowsOut, 'Full screen'),
   history(PhosphorIcons.clockCounterClockwise, 'History'),
   bookmarks(PhosphorIcons.bookmarksSimple, 'Bookmarks'),
-  downloadManager(PhosphorIcons.downloadSimple, 'Download Manager'),
   settings(PhosphorIcons.gearSix, 'Settings');
 
   const BrowserMenuAction(this.icon, this.label);
@@ -233,7 +232,6 @@ class _BrowserMenuCard extends StatelessWidget {
             for (final a in const [
               BrowserMenuAction.history,
               BrowserMenuAction.bookmarks,
-              BrowserMenuAction.downloadManager,
             ])
               _buildItem(a),
             Divider(height: 1, thickness: 1, color: border),

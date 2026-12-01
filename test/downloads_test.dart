@@ -66,6 +66,90 @@ void main() {
       );
     }
 
+    testWidgets('uses the YouTube logo for YouTube videos and the video icon for other videos', (tester) async {
+      const youTubeTask = DownloadTask(
+        id: 'yt-video',
+        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        destinationPath: '/storage/emulated/0/Download/Never Gonna Give You Up.mp4',
+        totalBytes: 80 * 1024 * 1024,
+        downloadedBytes: 80 * 1024 * 1024,
+        progress: 1.0,
+        status: DownloadStatus.completed,
+      );
+      await tester.pumpWidget(buildTestable(DownloadTaskCard(task: youTubeTask, onDelete: () {})));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(PhosphorIcons.youtubeLogo), findsOneWidget);
+
+      const genericVideoTask = DownloadTask(
+        id: 'generic-video',
+        url: 'https://cdn.example.com/movies/example-movie.mp4',
+        destinationPath: '/storage/emulated/0/Download/example-movie.mp4',
+        totalBytes: 80 * 1024 * 1024,
+        downloadedBytes: 80 * 1024 * 1024,
+        progress: 1.0,
+        status: DownloadStatus.completed,
+      );
+      await tester.pumpWidget(buildTestable(DownloadTaskCard(task: genericVideoTask, onDelete: () {})));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(PhosphorIcons.video), findsOneWidget);
+    });
+
+    testWidgets('uses fileZip for zip files and fileArchive for rar files', (tester) async {
+      const zipTask = DownloadTask(
+        id: 'zip-file',
+        url: 'https://example.com/downloads/archive.zip',
+        destinationPath: '/storage/emulated/0/Download/archive.zip',
+        totalBytes: 10 * 1024 * 1024,
+        downloadedBytes: 10 * 1024 * 1024,
+        progress: 1.0,
+        status: DownloadStatus.completed,
+      );
+      await tester.pumpWidget(buildTestable(DownloadTaskCard(task: zipTask, onDelete: () {})));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(PhosphorIcons.fileZip), findsOneWidget);
+
+      const rarTask = DownloadTask(
+        id: 'rar-file',
+        url: 'https://example.com/downloads/archive.rar',
+        destinationPath: '/storage/emulated/0/Download/archive.rar',
+        totalBytes: 10 * 1024 * 1024,
+        downloadedBytes: 10 * 1024 * 1024,
+        progress: 1.0,
+        status: DownloadStatus.completed,
+      );
+      await tester.pumpWidget(buildTestable(DownloadTaskCard(task: rarTask, onDelete: () {})));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(PhosphorIcons.fileArchive), findsOneWidget);
+    });
+
+    testWidgets('uses filePdf for PDFs and image for images', (tester) async {
+      const pdfTask = DownloadTask(
+        id: 'pdf-file',
+        url: 'https://example.com/downloads/manual.pdf',
+        destinationPath: '/storage/emulated/0/Download/manual.pdf',
+        totalBytes: 10 * 1024 * 1024,
+        downloadedBytes: 10 * 1024 * 1024,
+        progress: 1.0,
+        status: DownloadStatus.completed,
+      );
+      await tester.pumpWidget(buildTestable(DownloadTaskCard(task: pdfTask, onDelete: () {})));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(PhosphorIcons.filePdf), findsOneWidget);
+
+      const imageTask = DownloadTask(
+        id: 'image-file',
+        url: 'https://example.com/downloads/wallpaper.jpg',
+        destinationPath: '/storage/emulated/0/Download/wallpaper.jpg',
+        totalBytes: 10 * 1024 * 1024,
+        downloadedBytes: 10 * 1024 * 1024,
+        progress: 1.0,
+        status: DownloadStatus.completed,
+      );
+      await tester.pumpWidget(buildTestable(DownloadTaskCard(task: imageTask, onDelete: () {})));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(PhosphorIcons.image), findsOneWidget);
+    });
+
     testWidgets('renders active downloading card with 1DM+ chunks and pause button', (tester) async {
       const task = DownloadTask(
         id: 'task-active',
@@ -185,14 +269,159 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final urlField = find.byType(TextField).first;
+      final urlField = find.byKey(const Key('download_source_url'));
       await tester.enterText(urlField, 'https://example.com/downloads/my_dataset.tar.gz');
       await tester.pumpAndSettle();
 
-      // Ensure candidate name is immediately populated without requiring Enter
-      expect(find.text('my_dataset.tar.gz'), findsOneWidget);
-      expect(find.text('gz'), findsOneWidget);
+      final nameField = tester.widget<TextField>(find.byKey(const Key('download_file_name')));
+      expect(nameField.controller!.text, 'my_dataset.tar.gz');
+      expect(tester.widget<Text>(find.byKey(const Key('download_extension'))).data, 'gz');
+      expect(find.byKey(const Key('download_start_button')), findsOneWidget);
+      expect(find.byKey(const Key('download_queue_button')), findsOneWidget);
+      expect(find.byKey(const Key('download_cancel_button')), findsOneWidget);
+      expect(find.text('DOWNLOAD MANAGER'), findsOneWidget);
+      expect(find.text('READY'), findsNothing);
+      expect(find.byIcon(PhosphorIcons.disc), findsOneWidget);
     });
+
+    testWidgets('uses the YouTube logo for YouTube videos and the video icon for other videos', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: AddDownloadDialog(
+              key: Key('youtube-dialog'),
+              initialUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+              suggestedFileName: 'Never Gonna Give You Up.mp4',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byIcon(PhosphorIcons.youtubeLogo), findsOneWidget);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: AddDownloadDialog(
+              key: Key('generic-video-dialog'),
+              initialUrl: 'https://cdn.example.com/movies/example-movie.mp4',
+              suggestedFileName: 'example-movie.mp4',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byIcon(PhosphorIcons.video), findsOneWidget);
+    });
+
+    testWidgets('uses fileZip for zip files and fileArchive for rar files', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: AddDownloadDialog(
+              key: Key('zip-dialog'),
+              initialUrl: 'https://example.com/downloads/archive.zip',
+              suggestedFileName: 'archive.zip',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byIcon(PhosphorIcons.fileZip), findsOneWidget);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: AddDownloadDialog(
+              key: Key('rar-dialog'),
+              initialUrl: 'https://example.com/downloads/archive.rar',
+              suggestedFileName: 'archive.rar',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byIcon(PhosphorIcons.fileArchive), findsOneWidget);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: AddDownloadDialog(
+              key: Key('pdf-dialog'),
+              initialUrl: 'https://example.com/downloads/manual.pdf',
+              suggestedFileName: 'manual.pdf',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byIcon(PhosphorIcons.filePdf), findsOneWidget);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: AddDownloadDialog(
+              key: Key('image-dialog'),
+              initialUrl: 'https://example.com/downloads/wallpaper.jpg',
+              suggestedFileName: 'wallpaper.jpg',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byIcon(PhosphorIcons.image), findsOneWidget);
+    });
+  });
+
+  group('DownloadStartedToast', () {
+    for (final brightness in [Brightness.dark, Brightness.light]) {
+      testWidgets('clamps filename to two lines and uses inverse ${brightness.name} theme', (tester) async {
+        late BuildContext ctx;
+        var viewed = false;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(useMaterial3: true, brightness: brightness),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) {
+                  ctx = context;
+                  return const SizedBox.expand();
+                },
+              ),
+            ),
+          ),
+        );
+
+        DownloadStartedToast.show(
+          messenger: ScaffoldMessenger.of(ctx),
+          isDark: brightness == Brightness.dark,
+          fileName:
+              'A very long movie filename that must never grow beyond two lines in the download toast 2160p.mkv',
+          onView: () => viewed = true,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        final snack = tester.widget<SnackBar>(find.byType(SnackBar));
+        final expectedBg = brightness == Brightness.dark ? Colors.white : const Color(0xFF0F172A);
+        expect(snack.backgroundColor, expectedBg);
+
+        final name = tester.widget<Text>(find.byKey(const Key('download_toast_file_name')));
+        expect(name.maxLines, 2);
+        expect(name.overflow, TextOverflow.ellipsis);
+        expect(find.text('View'), findsOneWidget);
+
+        final button = tester.widget<FilledButton>(find.byKey(const Key('download_toast_view')));
+        final buttonBg = button.style?.backgroundColor?.resolve({});
+        final expectedButtonBg = brightness == Brightness.dark ? const Color(0xFF0F172A) : Colors.white;
+        expect(buttonBg, expectedButtonBg);
+
+        await tester.tap(find.byKey(const Key('download_toast_view')));
+        await tester.pump();
+        expect(viewed, isTrue);
+        await tester.pumpAndSettle();
+      });
+    }
   });
 
   group('Elapsed time & SpeedLimitDialog UX', () {

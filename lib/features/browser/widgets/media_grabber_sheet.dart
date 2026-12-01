@@ -79,11 +79,16 @@ class _MediaGrabberSheetState extends State<MediaGrabberSheet> {
     await AddDownloadDialog.show(context, initialUrl: media.url, audioUrl: media.audioUrl, audioBytes: media.audioBytes, referer: media.referer, suggestedFileName: suggested, totalBytes: media.totalBytes, videoId: media.videoId, videoItag: media.videoItag, audioItag: media.audioItag, mediaType: media.type, headers: media.headers);
   }
 
-  IconData _iconForType(String type) => switch (type.toLowerCase()) {
-    'audio' => PhosphorIcons.musicNotes,
-    'stream' => PhosphorIcons.broadcast,
-    _ => PhosphorIcons.filmStrip,
-  };
+  IconData _iconForType(DetectedMedia item) {
+    final type = item.type.toLowerCase();
+    if (type == 'audio') return PhosphorIcons.musicNotes;
+    final haystack = '${item.url} ${item.referer ?? ''} ${item.videoId ?? ''}'.toLowerCase();
+    final isYouTube = haystack.contains('youtube.com') ||
+        haystack.contains('youtu.be') ||
+        haystack.contains('googlevideo.com');
+    if (isYouTube) return PhosphorIcons.youtubeLogo;
+    return PhosphorIcons.video;
+  }
 
   String _buildSubtitle(DetectedMedia item) {
     final parts = [
@@ -189,7 +194,7 @@ class _MediaGrabberSheetState extends State<MediaGrabberSheet> {
                                 Container(
                                   width: 38, height: 38,
                                   decoration: BoxDecoration(color: isDark ? const Color(0xFF131722) : Colors.white, borderRadius: BorderRadius.circular(10), border: Border.all(color: border)),
-                                  child: Icon(_iconForType(item.type), size: 20, color: textPrimary),
+                                  child: Icon(_iconForType(item), size: 20, color: textPrimary),
                                 ),
                                 const SizedBox(width: 12),
                                 Expanded(

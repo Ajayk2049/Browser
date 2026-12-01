@@ -83,7 +83,7 @@ void main() {
       expect(find.text('Forward'), findsOneWidget);
       expect(find.text('Settings'), findsOneWidget);
       expect(find.text('History'), findsOneWidget);
-      expect(find.text('Download Manager'), findsOneWidget);
+      expect(find.text('Download Manager'), findsNothing);
       expect(find.text('Find in page'), findsOneWidget);
 
       // Forward is disabled when canGoForward is false

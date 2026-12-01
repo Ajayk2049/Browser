@@ -9,6 +9,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.autofill.AutofillManager
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -35,6 +36,26 @@ class GeckoPlatformView(
 
     private val geckoContext: Context = context
     private val geckoView = GeckoView(context)
+    /** Pull-to-refresh container; only pulls while the page is scrolled to the top. */
+    private val pullToRefresh: SwipeRefreshLayout =
+        object : SwipeRefreshLayout(context) {
+            private var isMultiTouchGesture = false
+
+            override fun canChildScrollUp(): Boolean =
+                pageScrollY > 0 || isContentFullScreen
+
+            override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> isMultiTouchGesture = false
+                    MotionEvent.ACTION_POINTER_DOWN -> isMultiTouchGesture = true
+                }
+                // A pinch-to-zoom must not be mistaken for a pull-down refresh.
+                return !isMultiTouchGesture && super.onInterceptTouchEvent(ev)
+            }
+        }
+    @Volatile private var pageScrollY: Int = 0
+    private var isContentFullScreen: Boolean = false
+    private val refreshTimeout = Runnable { pullToRefresh.isRefreshing = false }
     private val isPrivateMode: Boolean = creationParams?.get("isPrivate") as? Boolean ?: false
     private val session = GeckoSession(
         GeckoSessionSettings.Builder()
@@ -56,6 +77,7 @@ class GeckoPlatformView(
 
     init {
         channel.setMethodCallHandler(this)
+        setupPullToRefresh(creationParams)
         geckoView.autofillEnabled = true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             geckoView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
@@ -98,6 +120,57 @@ class GeckoPlatformView(
             geckoView.setSession(session)
         }
         wrapPrivateAutofillDelegate()
+    }
+
+    private fun setupPullToRefresh(params: Map<String?, Any?>?) {
+        (params?.get("refreshColor") as? Number)?.let {
+            pullToRefresh.setColorSchemeColors(it.toInt())
+        }
+        (params?.get("refreshBackgroundColor") as? Number)?.let {
+            pullToRefresh.setProgressBackgroundColorSchemeColor(it.toInt())
+        }
+        pullToRefresh.addView(
+            geckoView,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        pullToRefresh.setOnRefreshListener { startPullToRefresh() }
+    }
+
+    /**
+     * Reloads the current page. A killed/crashed session must be reopened before
+     * it can navigate, so route the reload through the recovery path.
+     */
+    private fun reloadCurrentPage() {
+        if (needsSessionRecovery || !session.isOpen) {
+            needsSessionRecovery = false
+            recoverSession()
+        } else {
+            session.reload()
+        }
+    }
+
+    private fun startPullToRefresh() {
+        if (isContentFullScreen) {
+            pullToRefresh.isRefreshing = false
+            return
+        }
+        android.util.Log.d("NavPerf", "Pull-to-refresh triggered (scrollY=$pageScrollY)")
+        // Never leave the spinner spinning if the page never reports a stop
+        // (e.g. the session died without a navigation event).
+        geckoView.removeCallbacks(refreshTimeout)
+        geckoView.postDelayed(refreshTimeout, 12_000)
+        reloadCurrentPage()
+    }
+
+    private fun finishPullToRefresh() {
+        geckoView.removeCallbacks(refreshTimeout)
+        if (pullToRefresh.isRefreshing) {
+            pullToRefresh.isRefreshing = false
+            android.util.Log.d("NavPerf", "Pull-to-refresh finished")
+        }
     }
 
     private fun wrapPrivateAutofillDelegate() {
@@ -193,6 +266,12 @@ class GeckoPlatformView(
         session.contentBlockingDelegate = object : ContentBlocking.Delegate {
             override fun onContentBlocked(s: GeckoSession, event: ContentBlocking.BlockEvent) {
                 android.util.Log.d("ExtDebug", "Blocked content: uri=${event.uri}")
+            }
+        }
+        session.scrollDelegate = object : GeckoSession.ScrollDelegate {
+            override fun onScrollChanged(s: GeckoSession, scrollX: Int, scrollY: Int) {
+                // Drives pull-to-refresh gating: a pull only starts at the top.
+                pageScrollY = scrollY.coerceAtLeast(0)
             }
         }
         session.navigationDelegate = object : GeckoSession.NavigationDelegate {
@@ -295,10 +374,12 @@ class GeckoPlatformView(
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(s: GeckoSession, url: String) {
                 currentPageUrl = url
+                pageScrollY = 0
                 invokeFlutter("onPageStart", mapOf("url" to url))
             }
 
             override fun onPageStop(s: GeckoSession, success: Boolean) {
+                finishPullToRefresh()
                 invokeFlutter("onPageStop", mapOf("success" to success))
             }
 
@@ -314,6 +395,8 @@ class GeckoPlatformView(
             }
 
             override fun onFullScreen(s: GeckoSession, fullScreen: Boolean) {
+                isContentFullScreen = fullScreen
+                if (fullScreen) finishPullToRefresh()
                 invokeFlutter("onFullScreen", mapOf("fullScreen" to fullScreen))
             }
 
@@ -454,7 +537,7 @@ class GeckoPlatformView(
         }
     }
 
-    override fun getView(): View = geckoView
+    override fun getView(): View = pullToRefresh
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
@@ -528,15 +611,12 @@ class GeckoPlatformView(
                 result.success(true)
             }
             "reload" -> {
-                if (needsSessionRecovery || !session.isOpen) {
-                    needsSessionRecovery = false
-                    recoverSession()
-                } else {
-                    session.reload()
-                }
+                reloadCurrentPage()
                 result.success(true)
             }
             "exitFullScreen" -> {
+                isContentFullScreen = false
+                finishPullToRefresh()
                 if (session.isOpen) session.exitFullScreen()
                 result.success(true)
             }
@@ -580,6 +660,8 @@ class GeckoPlatformView(
 
     override fun dispose() {
         channel.setMethodCallHandler(null)
+        geckoView.removeCallbacks(refreshTimeout)
+        pullToRefresh.setOnRefreshListener(null)
         try { session.close() } catch (_: Throwable) {}
         try { geckoView.releaseSession() } catch (_: Throwable) {}
     }

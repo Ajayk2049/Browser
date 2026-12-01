@@ -227,9 +227,13 @@ class _HeaderCard extends StatelessWidget {
   }
 
   IconData _fallbackIcon() {
+    final haystack = '${element.linkUri} ${element.srcUri} ${element.baseUri}'.toLowerCase();
+    final isYouTube = haystack.contains('youtube.com') ||
+        haystack.contains('youtu.be') ||
+        haystack.contains('googlevideo.com');
     return switch (element.mediaType) {
       BrowserContextMediaType.image => PhosphorIcons.image,
-      BrowserContextMediaType.video => PhosphorIcons.filmStrip,
+      BrowserContextMediaType.video => isYouTube ? PhosphorIcons.youtubeLogo : PhosphorIcons.video,
       BrowserContextMediaType.audio => PhosphorIcons.musicNote,
       BrowserContextMediaType.none => PhosphorIcons.link,
     };

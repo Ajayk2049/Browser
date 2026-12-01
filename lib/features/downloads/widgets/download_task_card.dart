@@ -6,6 +6,7 @@ import '../../../theme/tokens/app_spacing.dart';
 import '../../../theme/tokens/app_typography.dart';
 import '../models/download_task.dart';
 import '../services/download_service.dart';
+import '../utils/download_file_icons.dart';
 
 /// Production-grade 1DM+ download card supporting multithreaded chunk visualization.
 /// Complies with rules.md §13, §25.1, §25.2, §25.7, and §29.2 (< 250 lines).
@@ -30,15 +31,39 @@ class DownloadTaskCard extends StatelessWidget {
         'download_${task.id}';
   }
 
+  bool get _isYouTubeTask {
+    final haystack = '${task.url} ${task.referer ?? ''} ${task.audioUrl ?? ''}'.toLowerCase();
+    return haystack.contains('youtube.com') ||
+        haystack.contains('youtu.be') ||
+        haystack.contains('googlevideo.com');
+  }
+
+  bool _isVideoName(String lower) =>
+      lower.endsWith('.mp4') ||
+      lower.endsWith('.mkv') ||
+      lower.endsWith('.webm') ||
+      lower.endsWith('.avi') ||
+      lower.endsWith('.mov') ||
+      lower.endsWith('.m4v') ||
+      lower.endsWith('.ts') ||
+      lower.endsWith('.m3u8') ||
+      lower.endsWith('.mpd');
+
   IconData _getFileIcon(String name) {
     if (task.isTorrent || task.url.startsWith('magnet:?')) return PhosphorIcons.magnet;
     final lower = name.toLowerCase();
     if (lower.endsWith('.torrent')) return PhosphorIcons.magnet;
     if (lower.endsWith('.iso') || lower.endsWith('.img') || lower.endsWith('.dmg')) return PhosphorIcons.disc;
     if (lower.endsWith('.flac') || lower.endsWith('.mp3') || lower.endsWith('.wav') || lower.endsWith('.m4a')) return PhosphorIcons.musicNote;
-    if (lower.endsWith('.pdf') || lower.endsWith('.doc') || lower.endsWith('.docx') || lower.endsWith('.txt')) return PhosphorIcons.fileText;
-    if (lower.endsWith('.mp4') || lower.endsWith('.mkv') || lower.endsWith('.avi') || lower.endsWith('.mov')) return PhosphorIcons.filmStrip;
-    if (lower.endsWith('.zip') || lower.endsWith('.rar') || lower.endsWith('.7z') || lower.endsWith('.tar')) return PhosphorIcons.archive;
+    if (lower.endsWith('.pdf')) return PhosphorIcons.filePdf;
+    if (lower.endsWith('.doc') || lower.endsWith('.docx') || lower.endsWith('.txt')) return PhosphorIcons.fileText;
+    if (isImageFileName(lower)) return PhosphorIcons.image;
+    if (_isVideoName(lower)) {
+      return _isYouTubeTask ? PhosphorIcons.youtubeLogo : PhosphorIcons.video;
+    }
+    if (lower.endsWith('.zip')) return PhosphorIcons.fileZip;
+    if (lower.endsWith('.rar')) return PhosphorIcons.fileArchive;
+    if (lower.endsWith('.7z') || lower.endsWith('.tar')) return PhosphorIcons.archive;
     return PhosphorIcons.file;
   }
 

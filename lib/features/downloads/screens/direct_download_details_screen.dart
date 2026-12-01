@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../models/download_task.dart';
 import '../services/download_service.dart';
+import '../utils/download_file_icons.dart';
 import '../widgets/delete_download_dialog.dart';
 import '../widgets/download_detail_components.dart';
 import '../widgets/speed_limit_dialog.dart';
@@ -39,13 +40,37 @@ class _DirectDownloadDetailsScreenState extends State<DirectDownloadDetailsScree
     super.dispose();
   }
 
+  bool get _isYouTubeTask {
+    final haystack = '${_task.url} ${_task.referer ?? ''} ${_task.audioUrl ?? ''}'.toLowerCase();
+    return haystack.contains('youtube.com') ||
+        haystack.contains('youtu.be') ||
+        haystack.contains('googlevideo.com');
+  }
+
+  bool _isVideoName(String lower) =>
+      lower.endsWith('.mp4') ||
+      lower.endsWith('.mkv') ||
+      lower.endsWith('.webm') ||
+      lower.endsWith('.avi') ||
+      lower.endsWith('.mov') ||
+      lower.endsWith('.m4v') ||
+      lower.endsWith('.ts') ||
+      lower.endsWith('.m3u8') ||
+      lower.endsWith('.mpd');
+
   IconData _getFileIcon(String name) {
     final lower = name.toLowerCase();
     if (lower.endsWith('.iso') || lower.endsWith('.img') || lower.endsWith('.dmg')) return PhosphorIcons.disc;
     if (lower.endsWith('.flac') || lower.endsWith('.mp3') || lower.endsWith('.wav') || lower.endsWith('.m4a')) return PhosphorIcons.musicNote;
-    if (lower.endsWith('.pdf') || lower.endsWith('.doc') || lower.endsWith('.docx') || lower.endsWith('.txt')) return PhosphorIcons.fileText;
-    if (lower.endsWith('.mp4') || lower.endsWith('.mkv') || lower.endsWith('.avi') || lower.endsWith('.mov')) return PhosphorIcons.filmStrip;
-    if (lower.endsWith('.zip') || lower.endsWith('.rar') || lower.endsWith('.7z') || lower.endsWith('.tar')) return PhosphorIcons.archive;
+    if (lower.endsWith('.pdf')) return PhosphorIcons.filePdf;
+    if (lower.endsWith('.doc') || lower.endsWith('.docx') || lower.endsWith('.txt')) return PhosphorIcons.fileText;
+    if (isImageFileName(lower)) return PhosphorIcons.image;
+    if (_isVideoName(lower)) {
+      return _isYouTubeTask ? PhosphorIcons.youtubeLogo : PhosphorIcons.video;
+    }
+    if (lower.endsWith('.zip')) return PhosphorIcons.fileZip;
+    if (lower.endsWith('.rar')) return PhosphorIcons.fileArchive;
+    if (lower.endsWith('.7z') || lower.endsWith('.tar')) return PhosphorIcons.archive;
     return PhosphorIcons.file;
   }
 

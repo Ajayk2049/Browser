@@ -404,7 +404,6 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     } else if (action == BrowserMenuAction.desktopMode) _toggleDesktopMode();
     else if (action == BrowserMenuAction.fullScreen) _toggleAppFullScreen();
     else if (action == BrowserMenuAction.settings) _openSettings();
-    else if (action == BrowserMenuAction.downloadManager) _openDownloads();
     else if (action == BrowserMenuAction.bookmarks) _openBookmarks();
     else if (action == BrowserMenuAction.history) _openHistory();
   }
