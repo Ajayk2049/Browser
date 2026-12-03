@@ -52,5 +52,7 @@ app.*.map.json
 # Reference folders
 snaptube/
 1DM+/
+1DM_Flutter_Widgets/
+reference/
 
 

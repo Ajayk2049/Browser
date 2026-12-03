@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/images/splash_icon.png" width="120" alt="Dab Browser logo" />
+  <img src="assets/images/dab_icon.png" width="160" alt="Dab Browser app icon">
 
   <h1>Dab Browser</h1>
 
@@ -353,8 +353,7 @@ browser/
 │   ├── theme/                              # AppTheme, shapes and design tokens
 │   └── shared/                             # Shared models, utilities and widgets
 │
-├── assets/images/splash_icon.png           # App mark
-├── reference/DESIGN_MOBILE.md              # Anti-slop baseline & Expressive-inspired spec
+├── assets/images/                          # Splash mark + README theme icons
 ├── test/                                   # Widget and unit tests
 ├── UI mockup/                              # Figma source + app icon exports
 ├── analysis_options.yaml
@@ -450,7 +449,7 @@ Native compile check:
 Contributions, bug reports and feature ideas are welcome.
 
 1. Fork the repository and create a feature branch.
-2. Follow the design system in [`reference/DESIGN_MOBILE.md`](reference/DESIGN_MOBILE.md): token-based spacing, Phosphor icons, Material 3 surfaces and Expressive-inspired shapes and spring motion.
+2. Follow the established design system: token-based spacing, Phosphor icons, Material 3 surfaces and Expressive-inspired shapes and spring motion.
 3. Run `flutter analyze` and `flutter test` before opening a pull request.
 4. Keep native engine changes covered by a compile check.
 5. Open a PR with a clear description of the behavior change.
