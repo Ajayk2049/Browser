@@ -6,7 +6,7 @@
   <p><strong>Browse fast. Block the noise. Download everything.</strong></p>
 
   <p>
-    A GeckoView-powered Android browser with a <strong>1DM+-style multi-threaded download manager</strong>,
+    A GeckoView-powered Android browser with a <strong>multi-threaded download manager</strong>,
     built-in YouTube downloader, any-site media grabber, BitTorrent client and one-tap
     <strong>uBlock Origin</strong> ad blocking — all wrapped in a Flutter UI built on Material 3, with Expressive-inspired shapes and motion.
   </p>
@@ -79,7 +79,7 @@ The heart of Dab. Downloads are handled by a native Kotlin engine — not a Dart
 | 📡 | **Smart probing** | Resolves the final URL, MIME type, filename, size and range support before starting; mirrors the same result into the task card. |
 | 📋 | **Many ways to add** | Manual URL, clipboard shortcut, long-press link, browser download prompt, media grabber, magnet link or `.torrent` file. |
 | 🧾 | **Download dossier** | Start sheet with file identity, exact bytes, resume support, free-space headroom, save-as with extension badge, source link, referer and advanced request details, plus Queue / Start actions. |
-| 🪟 | **1DM+-style manager** | Monochrome task cards, segmented progress bars, speed/ETA/average speed, filters (All, Completed, Pending, Media, Documents, Archives), storage meter and file-type icons. |
+| 🪟 | **Download dashboard** | Monochrome task cards, segmented progress bars, speed/ETA/average speed, filters (All, Completed, Pending, Media, Documents, Archives), storage meter and file-type icons. |
 | 🔔 | **Native notifications** | Foreground-service progress notification with wake-lock protection and per-task updates. |
 | 🧩 | **Blob & MEGA streams** | Streams `blob:`, `data:` and MEGA service-worker responses directly from GeckoView into the Downloads folder. |
 | 🧲 | **Torrent engine** | Magnet links and `.torrent` files through **libtorrent4j**, with download/upload limits, peer stats and a dedicated torrent details screen. |
@@ -167,7 +167,7 @@ Dab uses **Material 3** as its base and layers an **Expressive-inspired** design
 | 🏠 **Home** | “Explore & Discover” hero, squircle quick-link grid, bookmark cards, private home variant. |
 | 🧭 **Browser chrome** | Six-action bottom bar (Share, Home, Downloads, Tabs, New Tab, Menu), pill omnibox, animated spring menu, tab-count chip. |
 | 📑 **Tabs** | Segmented normal/private tab sheet with favicons, close actions, new-tab controls. |
-| ⬇️ **Download manager** | Bold black-and-white 1DM+-inspired cards, segmented chunk visualisation, filter chips, storage headroom card, speed-dial FAB. |
+| ⬇️ **Download manager** | Bold black-and-white task cards, segmented chunk visualisation, filter chips, storage headroom card, speed-dial FAB. |
 | 🧾 **Download start** | Mobile “dossier” bottom sheet with manifest strip, free-space meter, extension badge, collapsible advanced headers and a submit lock. |
 | 🍞 **Toast** | Inverse-theme download-started toast with a two-line filename clamp and a pill “View” action. |
 | ⚙️ **Settings** | Sectioned card layout for browsing, appearance, extensions/data and about — with circular back buttons and consistent typography. |
