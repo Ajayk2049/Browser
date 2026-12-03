@@ -35,14 +35,14 @@ class GeckoPlatformView(
     }
 
     private val geckoContext: Context = context
-    private val geckoView = GeckoView(context)
-    /** Pull-to-refresh container; only pulls while the page is scrolled to the top. */
+    private val geckoView = RefreshAwareGeckoView(context)
+    /** Pull-to-refresh container; only pulls while the touched scroller is at the top. */
     private val pullToRefresh: SwipeRefreshLayout =
         object : SwipeRefreshLayout(context) {
             private var isMultiTouchGesture = false
 
             override fun canChildScrollUp(): Boolean =
-                pageScrollY > 0 || isContentFullScreen
+                pageScrollY > 0 || isContentFullScreen || !geckoView.canOverscrollTop()
 
             override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
                 when (ev.actionMasked) {
@@ -664,5 +664,70 @@ class GeckoPlatformView(
         pullToRefresh.setOnRefreshListener(null)
         try { session.close() } catch (_: Throwable) {}
         try { geckoView.releaseSession() } catch (_: Throwable) {}
+    }
+}
+
+/**
+ * GeckoView that records how APZ handled the current gesture's ACTION_DOWN.
+ *
+ * Pull-to-refresh must only take over when the scroll container under the
+ * finger is already at its top. The root document scroll position is not
+ * enough: sites like YouTube and Instagram scroll comments, reels and chat
+ * panes inside nested `overflow` containers while the document stays at 0.
+ */
+private class RefreshAwareGeckoView(context: Context) : GeckoView(context) {
+
+    /**
+     * APZ's answer for the current gesture. `null` means it has not arrived
+     * yet; refreshing is allowed during that window, matching Firefox, because
+     * [androidx.swiperefreshlayout.widget.SwipeRefreshLayout] only samples
+     * this on ACTION_MOVE.
+     */
+    @Volatile
+    private var touchResult: PanZoomController.InputResultDetail? = null
+
+    /** Guards against a late APZ callback from a previous gesture. */
+    @Volatile
+    private var gestureId: Int = 0
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val currentGesture = ++gestureId
+                touchResult = null
+                // Do not let SwipeRefreshLayout steal the gesture until APZ
+                // says which scroll container the touch landed in.
+                parent?.requestDisallowInterceptTouchEvent(true)
+                // The DOWN must be dispatched exactly once: route it through
+                // the detail API instead of super.onTouchEvent().
+                onTouchEventForDetailResult(event).accept { detail ->
+                    if (currentGesture != gestureId) return@accept
+                    touchResult = detail
+                    if (canOverscrollTop()) {
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL -> {
+                gestureId++
+                touchResult = null
+                parent?.requestDisallowInterceptTouchEvent(false)
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    /**
+     * True when the touched scroll container is at its top, permits vertical
+     * overscroll and did not consume the touch itself. Mirrors Firefox's
+     * `InputResultDetail.canOverscrollTop()`.
+     */
+    fun canOverscrollTop(): Boolean {
+        val detail = touchResult ?: return true
+        return detail.handledResult() != PanZoomController.INPUT_RESULT_HANDLED_CONTENT &&
+            (detail.scrollableDirections() and PanZoomController.SCROLLABLE_FLAG_TOP) == 0 &&
+            (detail.overscrollDirections() and PanZoomController.OVERSCROLL_FLAG_VERTICAL) != 0
     }
 }

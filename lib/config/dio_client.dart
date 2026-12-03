@@ -1,6 +1,6 @@
 import 'dart:developer' as developer;
 import 'package:dio/dio.dart';
-import 'env.dart';
+import 'app_config.dart';
 
 /// Centralized Dio client tailored for the multi-threaded download engine.
 /// Configured without a fixed baseUrl to fetch arbitrary URLs and chunked streams.
@@ -17,9 +17,9 @@ class DioClient {
   static Dio _createDio() {
     final dio = Dio(
       BaseOptions(
-        connectTimeout: const Duration(milliseconds: Env.connectTimeoutMs),
-        receiveTimeout: const Duration(milliseconds: Env.receiveTimeoutMs),
-        sendTimeout: const Duration(milliseconds: Env.connectTimeoutMs),
+        connectTimeout: const Duration(milliseconds: AppConfig.connectTimeoutMs),
+        receiveTimeout: const Duration(milliseconds: AppConfig.receiveTimeoutMs),
+        sendTimeout: const Duration(milliseconds: AppConfig.connectTimeoutMs),
         headers: {
           'User-Agent':
               'Mozilla/5.0 (Android; Mobile; rv:144.0) Gecko/144.0 Firefox/144.0',
@@ -44,7 +44,7 @@ class _RedactionLoggingInterceptor extends Interceptor {
 
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
-    if (Env.enableLogging) {
+    if (AppConfig.enableLogging) {
       final safeHeaders = _sanitizeMap(options.headers);
       developer.log(
         '--> ${options.method} ${options.uri} | Headers: $safeHeaders',
@@ -56,7 +56,7 @@ class _RedactionLoggingInterceptor extends Interceptor {
 
   @override
   void onResponse(Response<dynamic> response, ResponseInterceptorHandler handler) {
-    if (Env.enableLogging) {
+    if (AppConfig.enableLogging) {
       developer.log(
         '<-- ${response.statusCode} ${response.requestOptions.method} ${response.requestOptions.uri}',
         name: 'DioDownloader',
@@ -67,7 +67,7 @@ class _RedactionLoggingInterceptor extends Interceptor {
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
-    if (Env.enableLogging) {
+    if (AppConfig.enableLogging) {
       developer.log(
         '<-- ERROR ${err.response?.statusCode ?? 'NO_STATUS'} ${err.requestOptions.method} ${err.requestOptions.uri}: ${err.message}',
         name: 'DioDownloader',

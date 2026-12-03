@@ -158,8 +158,6 @@ class MainActivity : FlutterActivity() {
                 "deleteDownload" -> { downloadService?.deleteDownload(call.argument<String>("taskId") ?: "", call.argument<Boolean>("deleteFile") ?: false); result.success(true) }
                 "pauseAll" -> { downloadService?.pauseAll(); result.success(true) }
                 "resumeAll" -> { downloadService?.resumeAll(); result.success(true) }
-                "scheduleSeeding" -> { TorrentSeedingWorker.schedule(applicationContext, call.argument<String>("taskId") ?: "", call.argument<Boolean>("wifiOnly") ?: true, call.argument<Boolean>("requiresCharging") ?: true); result.success(true) }
-                "stopSeeding" -> { TorrentSeedingWorker.stop(applicationContext, call.argument<String>("taskId") ?: ""); result.success(true) }
                 "setMaxConcurrent" -> { downloadService?.setMaxConcurrent(call.argument<Int>("limit") ?: 3); result.success(true) }
                 "setSpeedLimit" -> {
                     downloadService?.setSpeedLimit(

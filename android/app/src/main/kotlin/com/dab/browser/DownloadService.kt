@@ -23,7 +23,9 @@ class DownloadService : Service() {
         val allTasks = ConcurrentHashMap<String, DownloadTask>(); val activeEngines = ConcurrentHashMap<String, DownloadEngine>()
         val activeTorrentEngines = ConcurrentHashMap<String, TorrentEngine>(); val taskQueue = ConcurrentLinkedQueue<String>()
         val lastEmitTimes = ConcurrentHashMap<String, Long>(); val lastDbSaveTimes = ConcurrentHashMap<String, Long>()
+        val lastNotifyTimes = ConcurrentHashMap<String, Long>()
         const val THROTTLE_INTERVAL_MS = 250L; const val DB_SAVE_INTERVAL_MS = 5000L
+        const val NOTIFICATION_INTERVAL_MS = 2000L
         var onProgressCallback: ((DownloadTask) -> Unit)? = null
         @Volatile var maxConcurrentDownloads = 3
         @Volatile var globalSpeedLimitBytesPerSec = 0L
@@ -33,7 +35,16 @@ class DownloadService : Service() {
             val now = System.currentTimeMillis(); val lastTime = lastEmitTimes[task.id] ?: 0L
             val isCritical = isStateChange || task.status in listOf(DownloadStatus.COMPLETED, DownloadStatus.FAILED, DownloadStatus.PAUSED, DownloadStatus.CANCELED, DownloadStatus.QUEUED, DownloadStatus.LINK_EXPIRED, DownloadStatus.CONNECTING)
             if (isCritical || (now - lastTime) >= THROTTLE_INTERVAL_MS) {
-                lastEmitTimes[task.id] = now; onUpdateNotification?.invoke(task); onProgressCallback?.invoke(task)
+                lastEmitTimes[task.id] = now
+                // Foreground notifications are expensive on older devices;
+                // 2 s is plenty for a progress bar, while the in-app UI can
+                // still update at the 250 ms cadence.
+                val lastNotify = lastNotifyTimes[task.id] ?: 0L
+                if (isCritical || (now - lastNotify) >= NOTIFICATION_INTERVAL_MS) {
+                    lastNotifyTimes[task.id] = now
+                    onUpdateNotification?.invoke(task)
+                }
+                onProgressCallback?.invoke(task)
             }
             if (db != null) {
                 val lastDb = lastDbSaveTimes[task.id] ?: 0L
@@ -134,6 +145,9 @@ class DownloadService : Service() {
             val tEngine = activeTorrentEngines.getOrPut(task.id) {
                 TorrentEngine(task) { updated ->
                     dispatchProgress(updated, db = db) { updateNotification(it) }
+                    if (updated.status == DownloadStatus.COMPLETED || updated.status == DownloadStatus.FAILED) {
+                        activeTorrentEngines.remove(task.id)
+                    }
                     if (updated.status in listOf(DownloadStatus.COMPLETED, DownloadStatus.FAILED, DownloadStatus.CANCELED, DownloadStatus.PAUSED)) { processQueue(); checkAutoStop() }
                 }
             }
@@ -218,7 +232,7 @@ class DownloadService : Service() {
     fun resumeDownload(taskId: String) = allTasks[taskId]?.let { enqueueTask(it) }
     fun cancelDownload(taskId: String) = deleteDownload(taskId, deleteFile = false)
     fun deleteDownload(taskId: String, deleteFile: Boolean = false) {
-        taskQueue.remove(taskId); lastEmitTimes.remove(taskId); lastDbSaveTimes.remove(taskId); val task = allTasks.remove(taskId)
+        taskQueue.remove(taskId); lastEmitTimes.remove(taskId); lastDbSaveTimes.remove(taskId); lastNotifyTimes.remove(taskId); val task = allTasks.remove(taskId)
         activeEngines.remove(taskId)?.cancel(); activeTorrentEngines.remove(taskId)?.cancel()
         task?.let {
             it.status = DownloadStatus.CANCELED; dispatchProgress(it, isStateChange = true)

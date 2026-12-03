@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:developer' as developer;
 import 'package:dio/dio.dart';
 import '../../../config/dio_client.dart';
-import '../../../config/env.dart';
+import '../../../config/app_config.dart';
 import '../models/url_metadata.dart';
 import '../services/download_service.dart';
 
@@ -36,11 +36,11 @@ class UrlMetadataHelper {
         final rawName = sName ?? (fUri != null ? (_parseQueryParams(fUri) ?? _parsePathSegment(fUri)) : null);
         final cleanName = _cleanFileName(rawName ?? 'download_${DateTime.now().millisecondsSinceEpoch}');
         final ext = isPlaylist ? 'mp4' : _extractExtension(cleanName);
-        if (Env.enableLogging) developer.log('NATIVE PROBE: url=$fUrl len=$cLen ranges=$supRanges name=$cleanName', name: 'Probe');
+        if (AppConfig.enableLogging) developer.log('NATIVE PROBE: url=$fUrl len=$cLen ranges=$supRanges name=$cleanName', name: 'Probe');
         if (isPlaylist || cLen > 0) return UrlMetadata(fileName: cleanName, fileExtension: ext, totalBytes: cLen, supportsResume: supRanges, finalUrl: fUrl);
       }
     } catch (e) {
-      if (Env.enableLogging) developer.log('Native probe fallback: $e', name: 'Probe');
+      if (AppConfig.enableLogging) developer.log('Native probe fallback: $e', name: 'Probe');
     }
 
     try {
@@ -84,7 +84,7 @@ class UrlMetadataHelper {
       final resume = respHeaders.value('accept-ranges')?.toLowerCase().contains('bytes') == true || cr != null;
       return UrlMetadata(fileName: cleanName, fileExtension: _extractExtension(cleanName), totalBytes: len, supportsResume: resume, finalUrl: finalUrl);
     } catch (e) {
-      if (Env.enableLogging) developer.log('Probe exception: $e', name: 'Probe');
+      if (AppConfig.enableLogging) developer.log('Probe exception: $e', name: 'Probe');
       final raw = uri?.pathSegments.lastOrNull;
       final name = (raw?.isNotEmpty == true) ? _cleanFileName(_safeDecode(raw)) : 'download_${DateTime.now().millisecondsSinceEpoch}';
       return UrlMetadata(fileName: name, fileExtension: _extractExtension(name), totalBytes: -1, supportsResume: true, finalUrl: trimmed);

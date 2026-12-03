@@ -49,6 +49,8 @@ class TorrentEngine(
                 executeTorrent()
             } catch (_: CancellationException) {
             } catch (e: Exception) {
+                try { handle?.pause() } catch (_: Exception) {}
+                handle = null
                 commitActiveElapsed()
                 task.status = DownloadStatus.FAILED
                 task.errorMessage = e.message ?: "Torrent error"
@@ -98,7 +100,18 @@ class TorrentEngine(
     }
 
     private suspend fun executeTorrent() = withContext(Dispatchers.IO) {
-        TorrentSessionManager.ensureStarted()
+        TorrentSessionManager.acquire()
+        try {
+            executeTorrentSession()
+        } finally {
+            // Stops the libtorrent session (DHT, trackers, peer sockets) when
+            // the last active torrent ends, so completed tasks cannot seed
+            // indefinitely in the background.
+            TorrentSessionManager.release()
+        }
+    }
+
+    private suspend fun executeTorrentSession() = withContext(Dispatchers.IO) {
         val session = TorrentSessionManager.session
 
         val destFile = File(task.destinationPath)
@@ -188,10 +201,23 @@ class TorrentEngine(
                 commitActiveElapsed()
                 task.status = DownloadStatus.COMPLETED
                 task.speedBytesPerSec = 0L
+                task.uploadSpeedBytesPerSec = 0L
                 if (task.totalBytes > 0) task.downloadedBytes = task.totalBytes
+                stopSeeding(th)
             }
             onProgressUpdate(task)
         }
+    }
+
+    /**
+     * A finished torrent is left in libtorrent's `SEEDING` state by default.
+     * Pause and detach it so a completed download stops uploading, stops
+     * reading pieces from storage, and does not keep sockets/DHT alive.
+     */
+    private fun stopSeeding(th: TorrentHandle) {
+        try { th.pause() } catch (_: Exception) {}
+        try { TorrentSessionManager.session.remove(th) } catch (_: Exception) {}
+        handle = null
     }
 
     companion object {

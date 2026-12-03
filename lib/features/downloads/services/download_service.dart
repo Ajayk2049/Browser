@@ -306,8 +306,6 @@ class DownloadService {
       return (downloadBytesPerSec: 0, uploadBytesPerSec: 0);
     }
   }
-  Future<bool> scheduleTorrentSeeding({required String taskId, bool wifiOnly = true, bool requiresCharging = true}) async => (await _methodChannel.invokeMethod<bool>('scheduleSeeding', {'taskId': taskId, 'wifiOnly': wifiOnly, 'requiresCharging': requiresCharging})) ?? false;
-  Future<bool> stopTorrentSeeding(String taskId) async => (await _methodChannel.invokeMethod<bool>('stopSeeding', {'taskId': taskId})) ?? false;
   Future<bool> failDownload(String taskId, String reason) async {
     final p = _ytPending[taskId];
     if (p != null) { _failPending(taskId, reason); return true; }
