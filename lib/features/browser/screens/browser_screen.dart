@@ -37,14 +37,19 @@ class BrowserScreen extends StatefulWidget {
   State<BrowserScreen> createState() => _BrowserScreenState();
 }
 
-class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserver {
+class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserver, TickerProviderStateMixin {
   static const String _homeUrl = 'Welcome to Dab Browser';
   static const MethodChannel _channel = MethodChannel('com.dab/downloader');
+  static const double _topBarHeight = 60.0;
+  static const double _bottomBarHeight = 65.0;
 
   late final TextEditingController _urlController;
+  late final AnimationController _chromeController;
+  late final Animation<double> _chromeAnimation;
   final List<BrowserTabSession> _normalTabs = [], _privateTabs = [];
   final List<DetectedMedia> _detectedMedia = [];
   bool _isPrivateMode = false, _isFindInPageVisible = false, _isFullScreen = false, _isAppFullScreen = false;
+  bool _isChromeVisible = true, _isAddressBarFocused = false;
   late String _activeTabId;
   String? _lastCheckedVideoId;
   String? _detectingVideoId;
@@ -64,6 +69,16 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _urlController = TextEditingController(text: '');
+    _chromeController = AnimationController(
+      vsync: this,
+      value: 1.0,
+      duration: const Duration(milliseconds: 200),
+    );
+    _chromeAnimation = CurvedAnimation(
+      parent: _chromeController,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeOutCubic,
+    );
     _activeTabId = _createTab().id;
     _initAndRestoreSession();
     BookmarksService.instance.addListener(_syncData);
@@ -107,6 +122,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     _isAppFullScreen = false;
     BookmarksService.instance.removeListener(_syncData); QuickLinksService.instance.removeListener(_syncData);
     SearchEngineSettingsService.instance.removeListener(_syncData);
+    _chromeController.dispose();
     _urlController.dispose(); super.dispose();
   }
 
@@ -129,6 +145,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     if (_isFullScreen != fullScreen) {
       setState(() => _isFullScreen = fullScreen);
     }
+    if (!fullScreen) _setChromeVisible(true);
     // Always re-apply, even when the flag is already false: this also repairs
     // system bars left hidden by a previous immersive/fullscreen session.
     unawaited(_setSystemImmersive(fullScreen || _isAppFullScreen));
@@ -138,6 +155,20 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     } else if (_fullscreenAspect != null) {
       _applyFullscreenOrientation(_fullscreenAspect);
     }
+  }
+
+  bool get _shouldPinChrome =>
+      _activeTab.isHome ||
+      _activeTab.pageError != null ||
+      _isFindInPageVisible ||
+      _isFullScreen ||
+      _isAddressBarFocused;
+
+  void _setChromeVisible(bool visible) {
+    final target = _shouldPinChrome ? true : visible;
+    if (_isChromeVisible == target) return;
+    setState(() => _isChromeVisible = target);
+    _chromeController.animateTo(target ? 1.0 : 0.0);
   }
 
   void _toggleAppFullScreen() {
@@ -222,6 +253,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     _activeTab.controller.loadUrl(resolvedUrl);
     _lastCheckedVideoId = null;
     setState(() { _activeTab..isLoaded = true..error = null..pageError = null..url = resolvedUrl; _urlController.text = resolvedUrl; _detectedMedia.clear(); });
+    _setChromeVisible(true);
     if (!_isPrivateMode) _persistTabs();
   }
 
@@ -232,6 +264,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       _urlController.text = ''; _detectedMedia.clear();
       if (!_isPrivateMode) _persistTabs();
     });
+    _setChromeVisible(true);
   }
 
   Future<void> _promptDownload(String url) async => BrowserShortcutHelper.promptDownload(context, url);
@@ -250,6 +283,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       if (!oldTab.isHome) oldTab.controller.setActive(false);
       if (!_activeTab.isHome) _activeTab.controller.setActive(true);
     }
+    _setChromeVisible(true);
   }
 
   void _newTab([bool? isPrivate]) {
@@ -264,6 +298,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       _activeTabId = (existingHome ?? _createTab(_homeUrl, priv)).id; _urlController.text = ''; _detectedMedia.clear();
     });
     if (oldTab.id != _activeTab.id && !oldTab.isHome) oldTab.controller.setActive(false);
+    _setChromeVisible(true);
   }
 
   void _openInNewTab(String url, {bool? isPrivate}) {
@@ -280,6 +315,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       _detectedMedia.clear();
     });
     if (oldTab.id != _activeTab.id && !oldTab.isHome) oldTab.controller.setActive(false);
+    _setChromeVisible(true);
     if (!priv) _persistTabs();
   }
 
@@ -351,16 +387,20 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       if (!priv) _persistTabs();
     });
     if (!_activeTab.isHome) _activeTab.controller.setActive(true);
+    _setChromeVisible(true);
   }
 
-  void _closeAllPrivateTabs() => setState(() {
-    _privateTabs.clear(); _notifyPrivateCount();
-    if (_isPrivateMode) {
-      _isPrivateMode = false;
-      if (_normalTabs.isEmpty) _createTab();
-      _activeTabId = _normalTabs.last.id; _urlController.text = _activeTab.isHome ? '' : _activeTab.url;
-    }
-  });
+  void _closeAllPrivateTabs() {
+    setState(() {
+      _privateTabs.clear(); _notifyPrivateCount();
+      if (_isPrivateMode) {
+        _isPrivateMode = false;
+        if (_normalTabs.isEmpty) _createTab();
+        _activeTabId = _normalTabs.last.id; _urlController.text = _activeTab.isHome ? '' : _activeTab.url;
+      }
+    });
+    _setChromeVisible(true);
+  }
 
   Future<void> _openTabsSheet() async {
     await BrowserShortcutHelper.openTabsSheet(
@@ -400,7 +440,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       if (_activeTab.canGoForward) _activeTab.controller.goForward();
     } else if (action == BrowserMenuAction.findInPage) {
       if (_activeTab.isHome) ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(const SnackBar(content: Text('Open a webpage to find text'), behavior: SnackBarBehavior.floating, duration: Duration(seconds: 2)));
-      else setState(() { _isFindInPageVisible = true; _findCurrent = 0; _findTotal = 0; });
+      else { setState(() { _isFindInPageVisible = true; _findCurrent = 0; _findTotal = 0; }); _setChromeVisible(true); }
     } else if (action == BrowserMenuAction.desktopMode) _toggleDesktopMode();
     else if (action == BrowserMenuAction.fullScreen) _toggleAppFullScreen();
     else if (action == BrowserMenuAction.settings) _openSettings();
@@ -568,6 +608,11 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     final activeIndex = _activeTabs.indexWhere((t) => t.id == _activeTabId).clamp(0, _activeTabs.length - 1);
     final canHandleBack = _isFullScreen || _isAppFullScreen || _activeTab.canGoBack || !_activeTab.isHome;
     final isCurrentBookmarked = BookmarksService.instance.isBookmarked(_activeTab.url);
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final effectiveChromeVisible = _shouldPinChrome || _isChromeVisible;
+    final barBgColor = _isPrivateMode ? const Color(0xFF0C0E14) : colorScheme.surface;
+    final viewportTop = (!_isFullScreen && effectiveChromeVisible) ? _topBarHeight : 0.0;
+    final viewportBottom = (!_isFullScreen && effectiveChromeVisible && !keyboardOpen) ? _bottomBarHeight : 0.0;
 
     return PopScope(
       canPop: !canHandleBack,
@@ -586,64 +631,126 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
         }
       },
       child: Scaffold(
-        backgroundColor: _isFullScreen ? Colors.black : (_isPrivateMode ? const Color(0xFF0C0E14) : colorScheme.surface),
+        backgroundColor: _isFullScreen ? Colors.black : barBgColor,
         body: SafeArea(
           top: !_isFullScreen,
           bottom: !_isFullScreen,
           left: !_isFullScreen,
           right: !_isFullScreen,
-          child: Stack(
-            children: [
-              Column(
-                children: [
-                  if (!_isFullScreen)
-                    BrowserAddressBar(
-                      controller: _urlController, onSubmitted: _handleSubmit, isBookmarked: !_activeTab.isHome && isCurrentBookmarked,
-                      onToggleBookmark: _activeTab.isHome ? null : _toggleBookmark, onOpenPageInfo: _openPageSecurity,
-                      onReload: () { if (!_activeTab.isHome) { setState(() => _activeTab.pageError = null); _activeTab.controller.reload(); } }, isLoading: _activeTab.isLoading,
-                      selectedEngine: _selectedEngine, onEngineChanged: (e) => SearchEngineSettingsService.instance.updateSettings((c) => c.copyWith(defaultEngine: e)),
-                      isHome: _activeTab.isHome, isPrivate: _isPrivateMode,
-                    ),
-                  if (!_isFullScreen && _activeTab.isLoading)
-                    RepaintBoundary(
-                      child: LinearProgressIndicator(
-                        value: _activeTab.progress.clamp(0.05, 1.0),
-                        minHeight: 2,
-                        color: colorScheme.primary,
-                        backgroundColor: colorScheme.surfaceContainerHighest,
+          child: ClipRect(
+            child: Stack(
+              children: [
+                Positioned(
+                  top: viewportTop,
+                  bottom: viewportBottom,
+                  left: 0,
+                  right: 0,
+                  child: IndexedStack(
+                    index: activeIndex,
+                    children: [for (final tab in _activeTabs) _buildTabView(tab)],
+                  ),
+                ),
+                if (!_isFullScreen && !_activeTab.isHome && (_detectedMedia.isNotEmpty || YoutubeGrabberService.extractVideoId(_activeTab.url) != null))
+                  FloatingMediaGrabberButton(
+                    count: _detectedMedia.length,
+                    loading: _isDetecting,
+                    forceVisible: YoutubeGrabberService.extractVideoId(_activeTab.url) != null,
+                    chromeAnimation: keyboardOpen ? null : _chromeAnimation,
+                    bottomBarHeight: _bottomBarHeight,
+                    onTap: _openMediaGrabber,
+                  ),
+                if (!_isFullScreen)
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: AnimatedBuilder(
+                      animation: _chromeAnimation,
+                      builder: (context, child) {
+                        final t = _shouldPinChrome ? 1.0 : _chromeAnimation.value;
+                        return IgnorePointer(
+                          ignoring: t <= 0.01,
+                          child: Transform.translate(
+                            offset: Offset(0, -_topBarHeight * (1.0 - t)),
+                            child: child,
+                          ),
+                        );
+                      },
+                      child: ColoredBox(
+                        color: barBgColor,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            BrowserAddressBar(
+                              controller: _urlController, onSubmitted: _handleSubmit, isBookmarked: !_activeTab.isHome && isCurrentBookmarked,
+                              onToggleBookmark: _activeTab.isHome ? null : _toggleBookmark, onOpenPageInfo: _openPageSecurity,
+                              onReload: () { if (!_activeTab.isHome) { setState(() => _activeTab.pageError = null); _activeTab.controller.reload(); } }, isLoading: _activeTab.isLoading,
+                              selectedEngine: _selectedEngine, onEngineChanged: (e) => SearchEngineSettingsService.instance.updateSettings((c) => c.copyWith(defaultEngine: e)),
+                              isHome: _activeTab.isHome, isPrivate: _isPrivateMode,
+                              onFocusChanged: (focused) {
+                                _isAddressBarFocused = focused;
+                                if (focused) _setChromeVisible(true);
+                              },
+                            ),
+                            if (_activeTab.isLoading)
+                              RepaintBoundary(
+                                child: LinearProgressIndicator(
+                                  value: _activeTab.progress.clamp(0.05, 1.0),
+                                  minHeight: 2,
+                                  color: colorScheme.primary,
+                                  backgroundColor: colorScheme.surfaceContainerHighest,
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
-                  Expanded(child: IndexedStack(index: activeIndex, children: [for (final tab in _activeTabs) _buildTabView(tab)])),
-                  if (!_isFullScreen && _isFindInPageVisible) FindInPageBar(
-                    currentMatch: _findCurrent, totalMatches: _findTotal,
-                    onQueryChanged: (q) { _findQuery = q; _activeTab.controller.findInPage(q, forward: true); },
-                    onNext: () => _findQuery.isNotEmpty ? _activeTab.controller.findInPage(_findQuery, forward: true) : null,
-                    onPrevious: () => _findQuery.isNotEmpty ? _activeTab.controller.findInPage(_findQuery, forward: false) : null,
-                    onClose: () { setState(() => _isFindInPageVisible = false); _activeTab.controller.clearFindInPage(); },
                   ),
-                ],
-              ),
-              if (!_isFullScreen && !_activeTab.isHome && (_detectedMedia.isNotEmpty || YoutubeGrabberService.extractVideoId(_activeTab.url) != null))
-                FloatingMediaGrabberButton(
-                  count: _detectedMedia.length,
-                  loading: _isDetecting,
-                  forceVisible: YoutubeGrabberService.extractVideoId(_activeTab.url) != null,
-                  onTap: _openMediaGrabber,
-                ),
-            ],
+                if (!_isFullScreen && !keyboardOpen)
+                  Positioned(
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    child: AnimatedBuilder(
+                      animation: _chromeAnimation,
+                      builder: (context, child) {
+                        final t = _shouldPinChrome ? 1.0 : _chromeAnimation.value;
+                        return IgnorePointer(
+                          ignoring: t <= 0.01,
+                          child: Transform.translate(
+                            offset: Offset(0, _bottomBarHeight * (1.0 - t)),
+                            child: child,
+                          ),
+                        );
+                      },
+                      child: BrowserBottomBar(
+                        canGoForward: _activeTab.canGoForward, onForward: () => _activeTab.controller.goForward(),
+                        onShare: _sharePage, canShare: !_activeTab.isHome && _activeTab.url.isNotEmpty,
+                        isHome: _activeTab.isHome, onHome: _loadHome, onDownloads: _openDownloads,
+                        tabCount: _activeTabs.where((t) => !t.isHome).length,
+                        isPrivate: _isPrivateMode, isAppFullScreen: _isAppFullScreen,
+                        isDesktopMode: _activeTab.isDesktopMode,
+                        onOpenTabs: _openTabsSheet, onNewTab: () => _newTab(), onMenuAction: _handleMenuAction,
+                      ),
+                    ),
+                  ),
+                if (!_isFullScreen && _isFindInPageVisible)
+                  Positioned(
+                    bottom: keyboardOpen ? 0.0 : _bottomBarHeight,
+                    left: 0,
+                    right: 0,
+                    child: FindInPageBar(
+                      currentMatch: _findCurrent, totalMatches: _findTotal,
+                      onQueryChanged: (q) { _findQuery = q; _activeTab.controller.findInPage(q, forward: true); },
+                      onNext: () => _findQuery.isNotEmpty ? _activeTab.controller.findInPage(_findQuery, forward: true) : null,
+                      onPrevious: () => _findQuery.isNotEmpty ? _activeTab.controller.findInPage(_findQuery, forward: false) : null,
+                      onClose: () { setState(() => _isFindInPageVisible = false); _activeTab.controller.clearFindInPage(); },
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
-        bottomNavigationBar: _isFullScreen
-            ? null
-            : BrowserBottomBar(
-                canGoForward: _activeTab.canGoForward, onForward: () => _activeTab.controller.goForward(),
-                onShare: _sharePage, canShare: !_activeTab.isHome && _activeTab.url.isNotEmpty,
-                isHome: _activeTab.isHome, onHome: _loadHome, onDownloads: _openDownloads,
-                tabCount: _activeTabs.where((t) => !t.isHome).length,
-                isPrivate: _isPrivateMode, isAppFullScreen: _isAppFullScreen,
-                isDesktopMode: _activeTab.isDesktopMode,
-                onOpenTabs: _openTabsSheet, onNewTab: () => _newTab(), onMenuAction: _handleMenuAction,
-              ),
       ),
     );
   }
@@ -672,7 +779,11 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
             if (searchUrl.isNotEmpty) _openInNewTab(searchUrl);
           },
           onFullScreen: _setFullScreen,
-          onSync: () => setState(() {}),
+          onChromeVisibilityChanged: _setChromeVisible,
+          onSync: () {
+            if (_activeTab.pageError != null) _setChromeVisible(true);
+            setState(() {});
+          },
         )),
         if (tab.pageError != null)
           BrowserErrorView(

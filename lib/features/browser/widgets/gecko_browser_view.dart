@@ -95,6 +95,7 @@ class GeckoBrowserView extends StatefulWidget {
   final ValueChanged<BrowserContextElement>? onContextMenu;
   final ValueChanged<String>? onSearchSelectedText;
   final ValueChanged<bool>? onFullScreen;
+  final ValueChanged<bool>? onChromeVisibilityChanged;
 
   const GeckoBrowserView({
     super.key,
@@ -117,6 +118,7 @@ class GeckoBrowserView extends StatefulWidget {
     this.onContextMenu,
     this.onSearchSelectedText,
     this.onFullScreen,
+    this.onChromeVisibilityChanged,
   });
 
   @override
@@ -218,6 +220,9 @@ class _GeckoBrowserViewState extends State<GeckoBrowserView> with WidgetsBinding
       case 'onFullScreen':
         widget.onFullScreen?.call(args['fullScreen'] as bool? ?? false);
         break;
+      case 'onChromeVisibilityChanged':
+        widget.onChromeVisibilityChanged?.call(args['visible'] as bool? ?? true);
+        break;
     }
   }
 
@@ -237,12 +242,15 @@ class _GeckoBrowserViewState extends State<GeckoBrowserView> with WidgetsBinding
 
     const viewType = 'com.dab/geckoview';
     final colorScheme = Theme.of(context).colorScheme;
+    final dynamicToolbarHeightPx =
+        ((60.0 + 65.0) * MediaQuery.devicePixelRatioOf(context)).round();
     final creationParams = {
       'initialUrl': widget.initialUrl,
       'fontSizeFactor': AppearanceSettingsService.instance.fontSizeFactor,
       'isPrivate': widget.isPrivate,
       'isActive': widget.isActive,
       'isDesktopMode': widget.isDesktopMode,
+      'dynamicToolbarHeightPx': dynamicToolbarHeightPx,
       // Native pull-to-refresh styling (the gesture is handled inside the
       // Android view because it owns all touch events on the web page).
       'refreshColor': colorScheme.primary.toARGB32(),

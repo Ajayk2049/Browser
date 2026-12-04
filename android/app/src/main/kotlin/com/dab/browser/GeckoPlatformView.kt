@@ -40,9 +40,44 @@ class GeckoPlatformView(
     private val pullToRefresh: SwipeRefreshLayout =
         object : SwipeRefreshLayout(context) {
             private var isMultiTouchGesture = false
+            private var lastTouchY = 0f
+            private var activeTouchPointerId = MotionEvent.INVALID_POINTER_ID
 
             override fun canChildScrollUp(): Boolean =
                 pageScrollY > 0 || isContentFullScreen || !geckoView.canOverscrollTop()
+
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                trackChromeScrollTouch(ev)
+                return super.dispatchTouchEvent(ev)
+            }
+
+            private fun trackChromeScrollTouch(ev: MotionEvent) {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        isMultiTouchGesture = false
+                        activeTouchPointerId = ev.getPointerId(0)
+                        lastTouchY = ev.y
+                        scrollDragAccumPx = 0f
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN -> {
+                        isMultiTouchGesture = true
+                        scrollDragAccumPx = 0f
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (isMultiTouchGesture || ev.pointerCount > 1 || isContentFullScreen || isRefreshing) return
+                        val idx = ev.findPointerIndex(activeTouchPointerId)
+                        if (idx < 0) return
+                        val y = ev.getY(idx)
+                        val deltaY = lastTouchY - y
+                        lastTouchY = y
+                        handleScrollDragDelta(deltaY)
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        activeTouchPointerId = MotionEvent.INVALID_POINTER_ID
+                        scrollDragAccumPx = 0f
+                    }
+                }
+            }
 
             override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
                 when (ev.actionMasked) {
@@ -55,6 +90,11 @@ class GeckoPlatformView(
         }
     @Volatile private var pageScrollY: Int = 0
     private var isContentFullScreen: Boolean = false
+    private var isChromeVisible: Boolean = true
+    private var scrollDragAccumPx: Float = 0f
+    private var lastCompositorScrollY: Float = 0f
+    private val scrollHideThresholdPx: Float = 32f * context.resources.displayMetrics.density
+    private val scrollShowThresholdPx: Float = 18f * context.resources.displayMetrics.density
     private val refreshTimeout = Runnable { pullToRefresh.isRefreshing = false }
     private val isPrivateMode: Boolean = creationParams?.get("isPrivate") as? Boolean ?: false
     private val session = GeckoSession(
@@ -105,6 +145,11 @@ class GeckoPlatformView(
         }
 
         setupDelegates()
+
+        val dynamicToolbarHeight = (creationParams?.get("dynamicToolbarHeightPx") as? Number)?.toInt() ?: 0
+        if (dynamicToolbarHeight > 0) {
+            geckoView.setDynamicToolbarMaxHeight(dynamicToolbarHeight)
+        }
 
         val fontFactor = (creationParams?.get("fontSizeFactor") as? Number)?.toFloat() ?: 1.0f
         runtime?.settings?.fontSizeFactor = fontFactor
@@ -170,6 +215,36 @@ class GeckoPlatformView(
         if (pullToRefresh.isRefreshing) {
             pullToRefresh.isRefreshing = false
             android.util.Log.d("NavPerf", "Pull-to-refresh finished")
+        }
+    }
+
+    private fun setChromeVisible(visible: Boolean) {
+        val target = if (isContentFullScreen) true else visible
+        if (isChromeVisible == target) return
+        isChromeVisible = target
+        invokeFlutter("onChromeVisibilityChanged", mapOf("visible" to target))
+    }
+
+    private fun handleScrollDragDelta(deltaY: Float) {
+        if (geckoView.shouldPinOnScreen()) {
+            scrollDragAccumPx = 0f
+            setChromeVisible(true)
+            return
+        }
+        if (geckoView.isContentHandlingTouch()) {
+            scrollDragAccumPx = 0f
+            return
+        }
+        if ((deltaY > 0f && scrollDragAccumPx < 0f) || (deltaY < 0f && scrollDragAccumPx > 0f)) {
+            scrollDragAccumPx = 0f
+        }
+        scrollDragAccumPx += deltaY
+        if (scrollDragAccumPx >= scrollHideThresholdPx) {
+            scrollDragAccumPx = 0f
+            setChromeVisible(false)
+        } else if (scrollDragAccumPx <= -scrollShowThresholdPx) {
+            scrollDragAccumPx = 0f
+            setChromeVisible(true)
         }
     }
 
@@ -272,6 +347,28 @@ class GeckoPlatformView(
             override fun onScrollChanged(s: GeckoSession, scrollX: Int, scrollY: Int) {
                 // Drives pull-to-refresh gating: a pull only starts at the top.
                 pageScrollY = scrollY.coerceAtLeast(0)
+                if (pageScrollY == 0) setChromeVisible(true)
+            }
+        }
+        session.compositorScrollDelegate = object : GeckoSession.CompositorScrollDelegate {
+            override fun onScrollChanged(
+                s: GeckoSession,
+                update: GeckoSession.ScrollPositionUpdate
+            ) {
+                val y = update.scrollY
+                val dy = y - lastCompositorScrollY
+                lastCompositorScrollY = y
+                if (isContentFullScreen || geckoView.shouldPinOnScreen() || y <= 2f) {
+                    scrollDragAccumPx = 0f
+                    setChromeVisible(true)
+                    return
+                }
+                if (update.source != GeckoSession.ScrollPositionUpdate.SOURCE_USER_INTERACTION) return
+                if (dy < -12f) {
+                    setChromeVisible(true)
+                } else if (dy > 24f && y > 24f) {
+                    setChromeVisible(false)
+                }
             }
         }
         session.navigationDelegate = object : GeckoSession.NavigationDelegate {
@@ -375,6 +472,9 @@ class GeckoPlatformView(
             override fun onPageStart(s: GeckoSession, url: String) {
                 currentPageUrl = url
                 pageScrollY = 0
+                lastCompositorScrollY = 0f
+                scrollDragAccumPx = 0f
+                setChromeVisible(true)
                 invokeFlutter("onPageStart", mapOf("url" to url))
             }
 
@@ -730,4 +830,7 @@ private class RefreshAwareGeckoView(context: Context) : GeckoView(context) {
             (detail.scrollableDirections() and PanZoomController.SCROLLABLE_FLAG_TOP) == 0 &&
             (detail.overscrollDirections() and PanZoomController.OVERSCROLL_FLAG_VERTICAL) != 0
     }
+
+    fun isContentHandlingTouch(): Boolean =
+        touchResult?.handledResult() == PanZoomController.INPUT_RESULT_HANDLED_CONTENT
 }

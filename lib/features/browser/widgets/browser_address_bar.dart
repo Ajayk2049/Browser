@@ -23,6 +23,7 @@ class BrowserAddressBar extends StatefulWidget {
   final ValueChanged<SearchEngine>? onEngineChanged;
   final bool isHome;
   final bool isPrivate;
+  final ValueChanged<bool>? onFocusChanged;
 
   const BrowserAddressBar({
     super.key,
@@ -37,6 +38,7 @@ class BrowserAddressBar extends StatefulWidget {
     this.onEngineChanged,
     this.isHome = false,
     this.isPrivate = false,
+    this.onFocusChanged,
   });
 
   @override
@@ -77,6 +79,7 @@ class _BrowserAddressBarState extends State<BrowserAddressBar> {
     final gainedFocus = !_wasFocused && hasFocus;
     final lostFocus = _wasFocused && !hasFocus;
     _wasFocused = hasFocus;
+    widget.onFocusChanged?.call(hasFocus);
 
     if (gainedFocus) {
       _didSubmit = false;

@@ -8,6 +8,8 @@ class FloatingMediaGrabberButton extends StatelessWidget {
   final int count;
   final bool loading;
   final bool forceVisible;
+  final Animation<double>? chromeAnimation;
+  final double bottomBarHeight;
   final VoidCallback onTap;
 
   const FloatingMediaGrabberButton({
@@ -16,6 +18,8 @@ class FloatingMediaGrabberButton extends StatelessWidget {
     required this.onTap,
     this.loading = false,
     this.forceVisible = false,
+    this.chromeAnimation,
+    this.bottomBarHeight = 65.0,
   });
 
   @override
@@ -31,10 +35,7 @@ class FloatingMediaGrabberButton extends StatelessWidget {
 
     if (!isVisible) return const SizedBox.shrink();
 
-    return Positioned(
-      right: 16,
-      bottom: 16,
-      child: RepaintBoundary(
+    final pill = RepaintBoundary(
         child: Material(
           color: Colors.transparent,
           child: InkWell(
@@ -89,7 +90,20 @@ class FloatingMediaGrabberButton extends StatelessWidget {
             ),
           ),
         ),
-      ),
+      );
+    return Positioned(
+      right: 16,
+      bottom: 16,
+      child: chromeAnimation == null
+          ? pill
+          : AnimatedBuilder(
+              animation: chromeAnimation!,
+              builder: (_, child) => Transform.translate(
+                offset: Offset(0, -bottomBarHeight * chromeAnimation!.value),
+                child: child,
+              ),
+              child: pill,
+            ),
     );
   }
 }

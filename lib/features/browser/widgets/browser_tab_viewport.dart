@@ -20,6 +20,7 @@ class BrowserTabViewport extends StatelessWidget {
   final ValueChanged<BrowserContextElement>? onContextMenu;
   final ValueChanged<String>? onSearchSelectedText;
   final ValueChanged<bool>? onFullScreen;
+  final ValueChanged<bool>? onChromeVisibilityChanged;
   final VoidCallback onSync;
 
   const BrowserTabViewport({
@@ -33,6 +34,7 @@ class BrowserTabViewport extends StatelessWidget {
     this.onContextMenu,
     this.onSearchSelectedText,
     this.onFullScreen,
+    this.onChromeVisibilityChanged,
     required this.onSync,
   });
 
@@ -114,6 +116,9 @@ class BrowserTabViewport extends StatelessWidget {
         },
         onFullScreen: (fullScreen) {
           if (isActive) onFullScreen?.call(fullScreen);
+        },
+        onChromeVisibilityChanged: (visible) {
+          if (isActive) onChromeVisibilityChanged?.call(visible);
         },
       ),
     );
