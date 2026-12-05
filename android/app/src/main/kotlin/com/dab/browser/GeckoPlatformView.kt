@@ -109,7 +109,7 @@ class GeckoPlatformView(
         GeckoSessionSettings.Builder()
             .usePrivateMode(isPrivateMode)
             .useTrackingProtection(true)
-            .suspendMediaWhenInactive(true)
+            .suspendMediaWhenInactive(!BrowserBehaviorStore.backgroundPlayEnabled)
             .build()
     )
     private val channel = MethodChannel(messenger, "com.dab/geckoview_$id")
@@ -153,6 +153,7 @@ class GeckoPlatformView(
         }
 
         setupDelegates()
+        BrowserMediaCoordinator.register(this, geckoContext)
 
         val fontFactor = (creationParams?.get("fontSizeFactor") as? Number)?.toFloat() ?: 1.0f
         runtime?.settings?.fontSizeFactor = fontFactor
@@ -360,7 +361,12 @@ class GeckoPlatformView(
             session.selectionActionDelegate = BrowserSelectionActionDelegate(activity) { text ->
                 invokeFlutter("onSearchSelectedText", mapOf("text" to text))
             }
+            session.promptDelegate = BrowserPromptDelegate(activity)
+            session.permissionDelegate = BrowserPermissionDelegate(activity, isPrivateMode) { host, key ->
+                invokeFlutter("onSitePermissionGranted", mapOf("host" to host, "permission" to key))
+            }
         }
+        session.mediaSessionDelegate = BrowserMediaCoordinator.createDelegate(geckoContext, session, isPrivateMode)
         session.contentBlockingDelegate = object : ContentBlocking.Delegate {
             override fun onContentBlocked(s: GeckoSession, event: ContentBlocking.BlockEvent) {
                 android.util.Log.d("ExtDebug", "Blocked content: uri=${event.uri}")
@@ -422,6 +428,12 @@ class GeckoPlatformView(
                     invokeFlutter("onDownloadPrompt", mapOf("url" to uri))
                     return GeckoResult.fromValue(AllowOrDeny.DENY)
                 }
+                if (ExternalAppLinkHandler.handleExternalUrl(geckoContext.findActivity(), uri) { fallback ->
+                        geckoView.post { session.loadUri(fallback) }
+                    }
+                ) {
+                    return GeckoResult.fromValue(AllowOrDeny.DENY)
+                }
                 if (isMediaStream(lower) && !isSearchOrUiMedia(uri, currentPageUrl)) {
                     invokeFlutter("onMediaDetected", mapOf("url" to uri, "title" to currentTitle.ifEmpty { "Media Stream" }, "type" to getMediaType(lower)))
                 }
@@ -432,6 +444,12 @@ class GeckoPlatformView(
                 val lower = uri.lowercase()
                 if (lower.startsWith("magnet:") || isDownloadable(lower)) {
                     invokeFlutter("onDownloadPrompt", mapOf("url" to uri))
+                    return null
+                }
+                if (ExternalAppLinkHandler.handleExternalUrl(geckoContext.findActivity(), uri) { fallback ->
+                        geckoView.post { session.loadUri(fallback) }
+                    }
+                ) {
                     return null
                 }
                 if (isMediaStream(lower) && !isSearchOrUiMedia(uri, currentPageUrl)) {
@@ -515,6 +533,7 @@ class GeckoPlatformView(
 
             override fun onFullScreen(s: GeckoSession, fullScreen: Boolean) {
                 isContentFullScreen = fullScreen
+                BrowserMediaCoordinator.setFullscreen(s, fullScreen)
                 if (fullScreen) finishPullToRefresh()
                 updateChromeTranslation(isChromeVisible, animate = false)
                 invokeFlutter("onFullScreen", mapOf("fullScreen" to fullScreen))
@@ -657,6 +676,10 @@ class GeckoPlatformView(
         }
     }
 
+    fun applyMediaPreferences() {
+        session.settings.suspendMediaWhenInactive = !BrowserBehaviorStore.backgroundPlayEnabled
+    }
+
     override fun getView(): View = pullToRefresh
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -669,8 +692,10 @@ class GeckoPlatformView(
             }
             "onPause" -> {
                 isAppForeground = false
-                android.util.Log.d("NavPerf", "App paused; deactivating session")
-                if (session.isOpen) {
+                BrowserMediaCoordinator.setAppForeground(geckoContext, false)
+                val keepAlive = BrowserMediaCoordinator.shouldKeepSessionAliveOnPause(session)
+                android.util.Log.d("NavPerf", "App paused; keepAlive=$keepAlive")
+                if (session.isOpen && !keepAlive) {
                     session.exitFullScreen()
                     session.setActive(false)
                     session.setPriorityHint(GeckoSession.PRIORITY_DEFAULT)
@@ -679,6 +704,7 @@ class GeckoPlatformView(
             }
             "onResume" -> {
                 isAppForeground = true
+                BrowserMediaCoordinator.setAppForeground(geckoContext, true)
                 android.util.Log.d("NavPerf", "App resumed; restoring session")
                 applyActiveState()
                 result.success(true)
@@ -786,6 +812,7 @@ class GeckoPlatformView(
 
     override fun dispose() {
         channel.setMethodCallHandler(null)
+        BrowserMediaCoordinator.unregister(this, session)
         geckoView.removeCallbacks(refreshTimeout)
         pullToRefresh.setOnRefreshListener(null)
         try { session.close() } catch (_: Throwable) {}

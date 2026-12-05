@@ -72,6 +72,16 @@ final appRouter = GoRouter(
       builder: (context, state) => const SearchEngineSettingsScreen(),
     ),
     GoRoute(
+      path: '/settings/app-links',
+      name: 'app_links_settings',
+      builder: (context, state) => const AppLinksSettingsScreen(),
+    ),
+    GoRoute(
+      path: '/settings/media-playback',
+      name: 'media_playback_settings',
+      builder: (context, state) => const MediaPlaybackSettingsScreen(),
+    ),
+    GoRoute(
       path: '/settings/extensions',
       name: 'extensions_settings',
       builder: (context, state) => const ExtensionsScreen(),

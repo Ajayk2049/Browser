@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../services/appearance_settings_service.dart';
+import '../services/browser_behavior_settings_service.dart';
 import '../widgets/settings_app_bar.dart';
 import '../widgets/settings_group_card.dart';
 
@@ -74,9 +75,10 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   @override
   Widget build(BuildContext context) {
     final appearanceService = AppearanceSettingsService.instance;
+    final behaviorService = BrowserBehaviorSettingsService.instance;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final scaffoldBg = isDark ? const Color(0xFF0C0E14) : const Color(0xFFF8FAFC);
-    final headerColor = const Color(0xFF64748B);
+    const headerColor = Color(0xFF64748B);
 
     return Scaffold(
       backgroundColor: scaffoldBg,
@@ -85,7 +87,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         onSearch: () => _showSearchHint(context),
       ),
       body: ListenableBuilder(
-        listenable: appearanceService,
+        listenable: Listenable.merge([appearanceService, behaviorService]),
         builder: (context, _) {
           return ListView(
             padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 32.0),
@@ -107,6 +109,20 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     subtitle: 'Pick the engine that powers the omnibox',
                     trailing: _buildChevron(isDark),
                     onTap: () => context.push('/settings/search-engine'),
+                  ),
+                  SettingsRowItem(
+                    icon: PhosphorIcons.arrowSquareOut,
+                    title: 'App links',
+                    subtitle: behaviorService.appLinksMode.label,
+                    trailing: _buildChevron(isDark),
+                    onTap: () => context.push('/settings/app-links'),
+                  ),
+                  SettingsRowItem(
+                    icon: PhosphorIcons.playCircle,
+                    title: 'Media & playback',
+                    subtitle: 'Background play, controls, and Picture-in-Picture',
+                    trailing: _buildChevron(isDark),
+                    onTap: () => context.push('/settings/media-playback'),
                   ),
                 ],
               ),

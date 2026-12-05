@@ -23,8 +23,47 @@ import io.flutter.plugin.common.*
 import kotlinx.coroutines.*
 import org.mozilla.geckoview.StorageController
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 class MainActivity : FlutterActivity() {
+    companion object {
+        private val nextRequestCode = AtomicInteger(4000)
+        private val pendingActivityResults = ConcurrentHashMap<Int, (Int, Intent?) -> Unit>()
+        private val pendingPermissionRequests = ConcurrentHashMap<Int, (Boolean) -> Unit>()
+
+        fun launchActivityForResult(
+            activity: android.app.Activity,
+            intent: Intent,
+            onResult: (Int, Intent?) -> Unit
+        ): Boolean {
+            return try {
+                val code = nextRequestCode.getAndIncrement()
+                pendingActivityResults[code] = onResult
+                activity.startActivityForResult(intent, code)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun requestRuntimePermissions(
+            activity: android.app.Activity,
+            permissions: Array<out String>,
+            onResult: (Boolean) -> Unit
+        ) {
+            val missing = permissions.filter {
+                ContextCompat.checkSelfPermission(activity, it) != PackageManager.PERMISSION_GRANTED
+            }.toTypedArray()
+            if (missing.isEmpty()) {
+                onResult(true)
+                return
+            }
+            val code = nextRequestCode.getAndIncrement()
+            pendingPermissionRequests[code] = onResult
+            ActivityCompat.requestPermissions(activity, missing, code)
+        }
+    }
     private val methodChannelName = "com.dab/downloader"
     private val eventChannelName = "com.dab/downloads/updates"
     private var downloadService: DownloadService? = null
@@ -32,6 +71,7 @@ class MainActivity : FlutterActivity() {
     private var eventSink: EventChannel.EventSink? = null
     private var downloaderChannel: MethodChannel? = null
     private var extensionManager: ExtensionManager? = null
+    private var pendingExternalUrl: String? = null
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -48,6 +88,11 @@ class MainActivity : FlutterActivity() {
             val intent = Intent(this, DownloadService::class.java)
             startService(intent); bindService(intent, connection, Context.BIND_AUTO_CREATE)
         }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        extractBrowsableUrl(intent)?.let { pendingExternalUrl = it }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -277,6 +322,20 @@ class MainActivity : FlutterActivity() {
                 "openAutofillSettings" -> {
                     result.success(openAutofillSettings())
                 }
+                "syncSitePermissions" -> {
+                    val map = call.arguments as? Map<*, *>
+                    SitePermissionsStore.replaceAll(map)
+                    result.success(true)
+                }
+                "syncBrowserBehavior" -> {
+                    BrowserBehaviorStore.updateFromMap(call.arguments as? Map<*, *>)
+                    result.success(true)
+                }
+                "consumePendingExternalUrl" -> {
+                    val url = pendingExternalUrl
+                    pendingExternalUrl = null
+                    result.success(url)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -292,6 +351,29 @@ class MainActivity : FlutterActivity() {
         )
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val cb = pendingActivityResults.remove(requestCode)
+        if (cb != null) {
+            cb(resultCode, data)
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        val cb = pendingPermissionRequests.remove(requestCode)
+        if (cb != null) {
+            val granted = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+            cb(granted)
+            return
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
     override fun onDestroy() {
         if (isBound) { unbindService(connection); isBound = false }
         downloaderChannel = null
@@ -300,13 +382,58 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && BrowserMediaCoordinator.canEnterPip()) {
+            try {
+                val builder = android.app.PictureInPictureParams.Builder()
+                val ratio = BrowserMediaCoordinator.pipAspectRatio()
+                if (ratio != null && ratio.first > 0 && ratio.second > 0) {
+                    val raw = ratio.first.toDouble() / ratio.second.toDouble()
+                    val rational = when {
+                        raw > 2.39 -> android.util.Rational(239, 100)
+                        raw < 0.42 -> android.util.Rational(42, 100)
+                        else -> android.util.Rational(ratio.first, ratio.second)
+                    }
+                    builder.setAspectRatio(rational)
+                }
+                enterPictureInPictureMode(builder.build())
+            } catch (_: Exception) {}
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: android.content.res.Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        BrowserMediaCoordinator.isInPipMode = isInPictureInPictureMode
+        downloaderChannel?.invokeMethod("onPipModeChanged", isInPictureInPictureMode)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == "com.dab.browser.CLOSE_PRIVATE_TABS") {
             downloaderChannel?.invokeMethod("closeAllPrivateTabs", null)
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             nm?.cancel(9002)
+            return
         }
+        val incomingUrl = extractBrowsableUrl(intent)
+        if (incomingUrl != null) {
+            val ch = downloaderChannel
+            if (ch != null) {
+                ch.invokeMethod("openExternalUrl", incomingUrl)
+            } else {
+                pendingExternalUrl = incomingUrl
+            }
+        }
+    }
+
+    private fun extractBrowsableUrl(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_VIEW) return null
+        val url = intent.dataString?.trim() ?: return null
+        return if (url.startsWith("http://", true) || url.startsWith("https://", true)) url else null
     }
 
     /**

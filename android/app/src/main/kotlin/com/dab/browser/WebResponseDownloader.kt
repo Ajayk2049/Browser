@@ -91,6 +91,7 @@ object WebResponseDownloader {
                 }
                 task.speedBytesPerSec = 0L
                 task.status = DownloadStatus.COMPLETED
+                MediaStoreScanner.scan(appContext, task.destinationPath)
                 DownloadService.dispatchProgress(task, isStateChange = true, db = db)
             } catch (e: Exception) {
                 if (task.activeStartMs > 0L) {

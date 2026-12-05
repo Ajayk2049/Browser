@@ -146,7 +146,10 @@ class DownloadService : Service() {
                 TorrentEngine(task) { updated ->
                     dispatchProgress(updated, db = db) { updateNotification(it) }
                     if (updated.status == DownloadStatus.COMPLETED || updated.status == DownloadStatus.FAILED) {
-                        activeTorrentEngines.remove(task.id)
+                        val removed = activeTorrentEngines.remove(task.id)
+                        if (removed != null && updated.status == DownloadStatus.COMPLETED) {
+                            MediaStoreScanner.scan(applicationContext, updated.destinationPath)
+                        }
                     }
                     if (updated.status in listOf(DownloadStatus.COMPLETED, DownloadStatus.FAILED, DownloadStatus.CANCELED, DownloadStatus.PAUSED)) { processQueue(); checkAutoStop() }
                 }
@@ -162,7 +165,12 @@ class DownloadService : Service() {
             DownloadEngine(task, onSaveSegments = { segs -> db.saveSegments(task.id, segs) }) { updated ->
                 dispatchProgress(updated, db = db) { updateNotification(it) }
                 if (updated.status in listOf(DownloadStatus.COMPLETED, DownloadStatus.FAILED, DownloadStatus.CANCELED, DownloadStatus.PAUSED, DownloadStatus.LINK_EXPIRED)) {
-                    db.saveSegments(updated.id, updated.segments); activeEngines.remove(task.id); processQueue(); checkAutoStop()
+                    db.saveSegments(updated.id, updated.segments)
+                    val removed = activeEngines.remove(task.id)
+                    if (removed != null && updated.status == DownloadStatus.COMPLETED) {
+                        MediaStoreScanner.scan(applicationContext, updated.destinationPath)
+                    }
+                    processQueue(); checkAutoStop()
                 }
             }
         }

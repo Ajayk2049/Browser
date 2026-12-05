@@ -3,6 +3,7 @@ import '../models/browser_context_element.dart';
 import '../models/browser_page_error.dart';
 import '../models/browser_tab.dart';
 import '../services/history_service.dart';
+import '../services/site_permissions_service.dart';
 import '../utils/url_helper.dart';
 import 'gecko_browser_view.dart';
 
@@ -119,6 +120,11 @@ class BrowserTabViewport extends StatelessWidget {
         },
         onChromeVisibilityChanged: (visible) {
           if (isActive) onChromeVisibilityChanged?.call(visible);
+        },
+        onSitePermissionGranted: (host, permission) {
+          if (!tab.isPrivate) {
+            SitePermissionsService.instance.setPermission(host, permission, true);
+          }
         },
       ),
     );

@@ -9,6 +9,7 @@ import 'features/browser/services/site_permissions_service.dart';
 import 'features/downloads/downloads.dart';
 import 'features/onboarding/services/onboarding_service.dart';
 import 'features/settings/services/appearance_settings_service.dart';
+import 'features/settings/services/browser_behavior_settings_service.dart';
 import 'features/settings/services/homepage_settings_service.dart';
 import 'features/settings/services/search_engine_settings_service.dart';
 import 'features/settings/services/web_extension_service.dart';
@@ -38,6 +39,7 @@ void main() async {
       HomepageSettingsService.instance.init(),
       SearchEngineSettingsService.instance.init(),
       AppearanceSettingsService.instance.init(),
+      BrowserBehaviorSettingsService.instance.init(),
       SitePermissionsService.instance.init(),
       DownloadPreferencesService.instance.init(),
     ]);

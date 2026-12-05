@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import '../../downloads/downloads.dart';
+import '../../settings/services/browser_behavior_settings_service.dart';
 import '../../settings/services/homepage_settings_service.dart';
 import '../../settings/services/search_engine_settings_service.dart';
 import '../../settings/services/web_extension_service.dart';
@@ -49,7 +50,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   final List<BrowserTabSession> _normalTabs = [], _privateTabs = [];
   final List<DetectedMedia> _detectedMedia = [];
   bool _isPrivateMode = false, _isFindInPageVisible = false, _isFullScreen = false, _isAppFullScreen = false;
-  bool _isChromeVisible = true, _isAddressBarFocused = false;
+  bool _isChromeVisible = true, _isAddressBarFocused = false, _isInPipMode = false;
   late String _activeTabId;
   String? _lastCheckedVideoId;
   String? _detectingVideoId;
@@ -84,11 +85,33 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     BookmarksService.instance.addListener(_syncData);
     QuickLinksService.instance.addListener(_syncData);
     SearchEngineSettingsService.instance.addListener(_syncData);
-    _channel.setMethodCallHandler((call) async { if (call.method == 'closeAllPrivateTabs') _closeAllPrivateTabs(); });
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'closeAllPrivateTabs') {
+        _closeAllPrivateTabs();
+      } else if (call.method == 'openExternalUrl') {
+        final url = (call.arguments as String? ?? '').trim();
+        if (url.isNotEmpty) _openInNewTab(url, isPrivate: false);
+      } else if (call.method == 'onPipModeChanged') {
+        final inPip = call.arguments as bool? ?? false;
+        if (mounted && _isInPipMode != inPip) {
+          setState(() => _isInPipMode = inPip);
+        }
+      }
+    });
+    unawaited(_consumePendingExternalUrl());
     MediaSnifferService.instance.genericStream.listen(_onGenericSniffedMedia);
     MediaSnifferService.instance.removedUrlStream.listen(_onRemovedSniffedUrl);
     MediaSnifferService.instance.stream.listen(_onSniffedMedia);
     _fullscreenSub = WebExtensionService.instance.fullscreenStream.listen(_onFullscreenChanged);
+  }
+
+  Future<void> _consumePendingExternalUrl() async {
+    try {
+      final url = await _channel.invokeMethod<String>('consumePendingExternalUrl');
+      if (mounted && url != null && url.trim().isNotEmpty) {
+        _openInNewTab(url.trim(), isPrivate: false);
+      }
+    } catch (_) {}
   }
 
   Future<void> _initAndRestoreSession() async {
@@ -131,7 +154,8 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     // Leaving a fullscreen video alive in the background returns the user to a
     // black, chrome-less window with hidden system bars. Exit it while the
     // session is still around so the resume path can restore normal UI.
-    if ((state == AppLifecycleState.paused || state == AppLifecycleState.hidden) && _isFullScreen) {
+    final keepFullscreen = _isInPipMode || BrowserBehaviorSettingsService.instance.backgroundPlayEnabled;
+    if ((state == AppLifecycleState.paused || state == AppLifecycleState.hidden) && _isFullScreen && !keepFullscreen) {
       _activeTab.controller.exitFullScreen();
       if (mounted) _setFullScreen(false);
     } else if (state == AppLifecycleState.resumed && _isAppFullScreen) {
@@ -613,6 +637,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     final isCurrentBookmarked = BookmarksService.instance.isBookmarked(_activeTab.url);
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final barBgColor = _isPrivateMode ? const Color(0xFF0C0E14) : colorScheme.surface;
+    final hideChrome = _isFullScreen || _isInPipMode;
 
     return PopScope(
       canPop: !canHandleBack,
@@ -631,12 +656,12 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
         }
       },
       child: Scaffold(
-        backgroundColor: _isFullScreen ? Colors.black : barBgColor,
+        backgroundColor: hideChrome ? Colors.black : barBgColor,
         body: SafeArea(
-          top: !_isFullScreen,
-          bottom: !_isFullScreen,
-          left: !_isFullScreen,
-          right: !_isFullScreen,
+          top: !hideChrome,
+          bottom: !hideChrome,
+          left: !hideChrome,
+          right: !hideChrome,
           child: Stack(
             children: [
               Positioned.fill(
@@ -645,7 +670,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                   children: [for (final tab in _activeTabs) _buildTabView(tab, keyboardOpen: keyboardOpen)],
                 ),
               ),
-              if (!_isFullScreen && !_activeTab.isHome && (_detectedMedia.isNotEmpty || YoutubeGrabberService.extractVideoId(_activeTab.url) != null))
+              if (!hideChrome && !_activeTab.isHome && (_detectedMedia.isNotEmpty || YoutubeGrabberService.extractVideoId(_activeTab.url) != null))
                 FloatingMediaGrabberButton(
                   count: _detectedMedia.length,
                   loading: _isDetecting,
@@ -654,7 +679,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                   bottomBarHeight: _bottomBarHeight,
                   onTap: _openMediaGrabber,
                 ),
-              if (!_isFullScreen)
+              if (!hideChrome)
                 Positioned(
                   top: 0,
                   left: 0,
@@ -701,7 +726,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                     ),
                   ),
                 ),
-              if (!_isFullScreen && !keyboardOpen)
+              if (!hideChrome && !keyboardOpen)
                 Positioned(
                   bottom: 0,
                   left: 0,
@@ -729,7 +754,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                     ),
                   ),
                 ),
-              if (!_isFullScreen && _isFindInPageVisible)
+              if (!hideChrome && _isFindInPageVisible)
                 Positioned(
                   bottom: keyboardOpen ? 0.0 : _bottomBarHeight,
                   left: 0,

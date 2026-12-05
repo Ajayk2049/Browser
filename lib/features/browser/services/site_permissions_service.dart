@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// Manages per-origin site permissions (Location, Camera, Microphone, Notifications).
@@ -11,6 +12,7 @@ class SitePermissionsService extends ChangeNotifier {
 
   SitePermissionsService._internal();
 
+  static const MethodChannel _channel = MethodChannel('com.dab/downloader');
   final Map<String, Map<String, bool>> _permissionsByHost = {};
   bool _isInitialized = false;
 
@@ -30,6 +32,7 @@ class SitePermissionsService extends ChangeNotifier {
             }
           });
           notifyListeners();
+          await _syncToNative();
         }
       }
     } catch (e) {
@@ -66,6 +69,7 @@ class SitePermissionsService extends ChangeNotifier {
       hostPerms[permission] = true;
     }
     notifyListeners();
+    await _syncToNative();
     await _persist();
   }
 
@@ -74,6 +78,7 @@ class SitePermissionsService extends ChangeNotifier {
     final cleanHost = _cleanHost(host);
     _permissionsByHost.remove(cleanHost);
     notifyListeners();
+    await _syncToNative();
     await _persist();
   }
 
@@ -94,6 +99,12 @@ class SitePermissionsService extends ChangeNotifier {
   Future<File> _getStorageFile() async {
     final dir = await getApplicationDocumentsDirectory();
     return File('${dir.path}/site_permissions.json');
+  }
+
+  Future<void> _syncToNative() async {
+    try {
+      await _channel.invokeMethod('syncSitePermissions', _permissionsByHost);
+    } catch (_) {}
   }
 
   Future<void> _persist() async {

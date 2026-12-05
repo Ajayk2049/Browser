@@ -100,6 +100,7 @@ class GeckoBrowserView extends StatefulWidget {
   final ValueChanged<String>? onSearchSelectedText;
   final ValueChanged<bool>? onFullScreen;
   final ValueChanged<bool>? onChromeVisibilityChanged;
+  final void Function(String host, String permission)? onSitePermissionGranted;
 
   const GeckoBrowserView({
     super.key,
@@ -123,6 +124,7 @@ class GeckoBrowserView extends StatefulWidget {
     this.onSearchSelectedText,
     this.onFullScreen,
     this.onChromeVisibilityChanged,
+    this.onSitePermissionGranted,
   });
 
   @override
@@ -226,6 +228,13 @@ class _GeckoBrowserViewState extends State<GeckoBrowserView> with WidgetsBinding
         break;
       case 'onChromeVisibilityChanged':
         widget.onChromeVisibilityChanged?.call(args['visible'] as bool? ?? true);
+        break;
+      case 'onSitePermissionGranted':
+        final host = args['host'] as String? ?? '';
+        final perm = args['permission'] as String? ?? '';
+        if (host.isNotEmpty && perm.isNotEmpty) {
+          widget.onSitePermissionGranted?.call(host, perm);
+        }
         break;
     }
   }
