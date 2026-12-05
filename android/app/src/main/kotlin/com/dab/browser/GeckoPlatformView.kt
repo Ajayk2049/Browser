@@ -6,6 +6,8 @@ import android.content.ContextWrapper
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.view.autofill.AutofillManager
@@ -130,6 +132,7 @@ class GeckoPlatformView(
     private var isAppForeground: Boolean = true
     private var isDesktopMode: Boolean = creationParams?.get("isDesktopMode") as? Boolean ?: false
     @Volatile private var needsSessionRecovery: Boolean = false
+    private var guardedSurfaceView: SurfaceView? = null
 
     init {
         channel.setMethodCallHandler(this)
@@ -177,6 +180,38 @@ class GeckoPlatformView(
             geckoView.setSession(session)
         }
         wrapPrivateAutofillDelegate()
+        attachBackgroundSurfaceGuard()
+    }
+
+    private fun attachBackgroundSurfaceGuard() {
+        val sv = findSurfaceView(geckoView) ?: return
+        if (guardedSurfaceView === sv) return
+        guardedSurfaceView = sv
+        sv.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {}
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                // GeckoView's own SurfaceView callback invokes setActive(false) when the
+                // Android surface is torn down on backgrounding/screen lock. Re-assert
+                // active playback immediately if background play or PiP is keeping audio alive.
+                geckoView.post {
+                    if (!isAppForeground && isTabActive && session.isOpen && BrowserMediaCoordinator.shouldKeepSessionAliveOnPause(session)) {
+                        session.setActive(true)
+                        session.setPriorityHint(GeckoSession.PRIORITY_HIGH)
+                    }
+                }
+            }
+        })
+    }
+
+    private fun findSurfaceView(root: ViewGroup): SurfaceView? {
+        for (i in 0 until root.childCount) {
+            when (val child = root.getChildAt(i)) {
+                is SurfaceView -> return child
+                is ViewGroup -> findSurfaceView(child)?.let { return it }
+            }
+        }
+        return null
     }
 
     private fun setupPullToRefresh(params: Map<String?, Any?>?) {
@@ -689,6 +724,7 @@ class GeckoPlatformView(
             if (geckoView.session !== session) {
                 geckoView.setSession(session)
                 wrapPrivateAutofillDelegate()
+                attachBackgroundSurfaceGuard()
             }
             session.setActive(true)
             session.setPriorityHint(GeckoSession.PRIORITY_HIGH)
@@ -726,10 +762,19 @@ class GeckoPlatformView(
                 BrowserMediaCoordinator.setAppForeground(geckoContext, false)
                 val keepAlive = BrowserMediaCoordinator.shouldKeepSessionAliveOnPause(session)
                 android.util.Log.d("NavPerf", "App paused; keepAlive=$keepAlive")
-                if (session.isOpen && !keepAlive) {
-                    session.exitFullScreen()
-                    session.setActive(false)
-                    session.setPriorityHint(GeckoSession.PRIORITY_DEFAULT)
+                if (session.isOpen) {
+                    if (keepAlive) {
+                        geckoView.postDelayed({
+                            if (!isAppForeground && isTabActive && session.isOpen && BrowserMediaCoordinator.shouldKeepSessionAliveOnPause(session)) {
+                                session.setActive(true)
+                                session.setPriorityHint(GeckoSession.PRIORITY_HIGH)
+                            }
+                        }, 120L)
+                    } else {
+                        session.exitFullScreen()
+                        session.setActive(false)
+                        session.setPriorityHint(GeckoSession.PRIORITY_DEFAULT)
+                    }
                 }
                 result.success(true)
             }

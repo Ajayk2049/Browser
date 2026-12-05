@@ -78,6 +78,7 @@ object BrowserMediaCoordinator {
     fun onBehaviorSettingsChanged() {
         mainHandler.post {
             registeredViews.forEach { it.applyMediaPreferences() }
+            ExtensionManager.notifyBackgroundPlayChanged(BrowserBehaviorStore.backgroundPlayEnabled)
             syncServiceState()
         }
     }

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
-import '../../downloads/downloads.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../settings/services/browser_behavior_settings_service.dart';
 import '../../settings/services/homepage_settings_service.dart';
 import '../../settings/services/search_engine_settings_service.dart';
@@ -24,6 +24,7 @@ import '../widgets/browser_home_view.dart';
 import '../widgets/browser_overflow_menu.dart';
 import '../widgets/browser_shortcut_helper.dart';
 import '../widgets/browser_tab_viewport.dart';
+import '../widgets/browser_toast.dart';
 import '../widgets/find_in_page_bar.dart';
 import '../widgets/floating_media_grabber_button.dart';
 import '../widgets/page_security_sheet.dart';
@@ -51,7 +52,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   final List<RecentlyClosedTab> _recentlyClosedTabs = [];
   final List<DetectedMedia> _detectedMedia = [];
   bool _isPrivateMode = false, _isFindInPageVisible = false, _isFullScreen = false, _isAppFullScreen = false;
-  bool _isChromeVisible = true, _isAddressBarFocused = false, _isInPipMode = false;
+  bool _isChromeVisible = true, _isAddressBarFocused = false, _isInPipMode = false, _isTabsSheetOpen = false;
   late String _activeTabId;
   String? _lastCheckedVideoId;
   String? _detectingVideoId;
@@ -391,11 +392,9 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     }
   }
 
-  void _showToast(String message) {
+  void _showToast(String message, {IconData? icon}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message), behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2)));
+    BrowserToast.show(context, message: message, icon: icon);
   }
 
   Future<void> _copyImageToClipboard(String url) async {
@@ -445,19 +444,20 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     _setChromeVisible(true);
     if (closedRecord != null && mounted) {
       final rec = closedRecord!;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text('Closed "${rec.displayTitle}"'),
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 4),
-            action: SnackBarAction(
-              label: 'Undo',
-              onPressed: () => _reopenClosedTab(rec),
-            ),
-          ),
-        );
+      BrowserToast.show(
+        context,
+        message: 'Closed "${rec.displayTitle}"',
+        icon: PhosphorIcons.tabs,
+        actionLabel: 'Undo',
+        top: _isTabsSheetOpen,
+        duration: const Duration(seconds: 3),
+        onAction: () {
+          if (_isTabsSheetOpen && mounted) {
+            Navigator.of(context).maybePop();
+          }
+          _reopenClosedTab(rec);
+        },
+      );
     }
   }
 
@@ -479,17 +479,22 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   }
 
   Future<void> _openTabsSheet() async {
-    await BrowserShortcutHelper.openTabsSheet(
-      context,
-      normalTabs: [for (final t in _normalTabs) if (!t.isHome) t.info(isActive: !_isPrivateMode && t.id == _activeTabId)],
-      privateTabs: [for (final t in _privateTabs) if (!t.isHome) t.info(isActive: _isPrivateMode && t.id == _activeTabId)],
-      recentlyClosedTabs: List.unmodifiable(_recentlyClosedTabs),
-      initialSegment: _isPrivateMode ? 1 : 0,
-      onSelect: (id, priv) => _selectTab(id, priv),
-      onClose: (id, priv) => _closeTab(id, priv),
-      onNewTab: (priv) => _newTab(priv),
-      onReopenClosed: _reopenClosedTab,
-    );
+    _isTabsSheetOpen = true;
+    try {
+      await BrowserShortcutHelper.openTabsSheet(
+        context,
+        normalTabs: [for (final t in _normalTabs) if (!t.isHome) t.info(isActive: !_isPrivateMode && t.id == _activeTabId)],
+        privateTabs: [for (final t in _privateTabs) if (!t.isHome) t.info(isActive: _isPrivateMode && t.id == _activeTabId)],
+        recentlyClosedTabs: List.unmodifiable(_recentlyClosedTabs),
+        initialSegment: _isPrivateMode ? 1 : 0,
+        onSelect: (id, priv) => _selectTab(id, priv),
+        onClose: (id, priv) => _closeTab(id, priv),
+        onNewTab: (priv) => _newTab(priv),
+        onReopenClosed: _reopenClosedTab,
+      );
+    } finally {
+      _isTabsSheetOpen = false;
+    }
   }
 
   Future<T?> _pushPausedRoute<T>(String route) async {
@@ -519,8 +524,9 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     if (action == BrowserMenuAction.forward) {
       if (_activeTab.canGoForward) _activeTab.controller.goForward();
     } else if (action == BrowserMenuAction.findInPage) {
-      if (_activeTab.isHome) ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(const SnackBar(content: Text('Open a webpage to find text'), behavior: SnackBarBehavior.floating, duration: Duration(seconds: 2)));
-      else { setState(() { _isFindInPageVisible = true; _findCurrent = 0; _findTotal = 0; }); _setChromeVisible(true); }
+      if (_activeTab.isHome) {
+        _showToast('Open a webpage to find text', icon: PhosphorIcons.magnifyingGlassPlus);
+      } else { setState(() { _isFindInPageVisible = true; _findCurrent = 0; _findTotal = 0; }); _setChromeVisible(true); }
     } else if (action == BrowserMenuAction.desktopMode) _toggleDesktopMode();
     else if (action == BrowserMenuAction.fullScreen) _toggleAppFullScreen();
     else if (action == BrowserMenuAction.saveAsPdf) unawaited(_saveActivePageAsPdf());
@@ -578,13 +584,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
         await _checkYouTube(_activeTab.url);
         if (!mounted) return;
         if (_detectedMedia.isEmpty) {
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(const SnackBar(
-              content: Text('No downloadable streams found. Tap again to retry.'),
-              behavior: SnackBarBehavior.floating,
-              duration: Duration(seconds: 3),
-            ));
+          _showToast('No downloadable streams found. Tap again to retry.');
           return;
         }
       }

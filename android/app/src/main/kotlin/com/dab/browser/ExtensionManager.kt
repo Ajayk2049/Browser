@@ -36,6 +36,12 @@ class ExtensionManager(
         fun attachSession(session: GeckoSession) {
             shared?.attachSnifferSession(session)
         }
+
+        /// Broadcasts updated Background & lockscreen play preference to open pages.
+        @JvmStatic
+        fun notifyBackgroundPlayChanged(enabled: Boolean) {
+            shared?.broadcastBackgroundPlayConfig(enabled)
+        }
     }
 
     private val channel = MethodChannel(messenger, "com.dab/extensions")
@@ -46,6 +52,7 @@ class ExtensionManager(
     @Volatile
     private var snifferExt: WebExtension? = null
     private val pendingSessions = mutableListOf<GeckoSession>()
+    private val backgroundPlayPorts = java.util.concurrent.CopyOnWriteArraySet<WebExtension.Port>()
 
     init {
         shared = this
@@ -171,6 +178,9 @@ class ExtensionManager(
                     Log.i("ExtDebug", "MediaSniffer hello from=${str("from").ifEmpty { "background" }} webRequest=${bool("hasWebRequest")} listener=${bool("hasOnBeforeRequest")}")
                     return null
                 }
+                if (type == "getBackgroundPlayConfig") {
+                    return GeckoResult.fromValue(BrowserBehaviorStore.backgroundPlayEnabled)
+                }
                 if (type == "error") {
                     Log.w("ExtDebug", "MediaSniffer script error: ${str("message")}")
                     return null
@@ -214,6 +224,38 @@ class ExtensionManager(
                 Log.w("ExtDebug", "MediaSniffer message parse failed", e)
             }
             return null
+        }
+
+        override fun onConnect(port: WebExtension.Port) {
+            backgroundPlayPorts.add(port)
+            port.setDelegate(object : WebExtension.PortDelegate {
+                override fun onPortMessage(message: Any, p: WebExtension.Port) {
+                    // No-op: messages are handled via onMessage.
+                }
+
+                override fun onDisconnect(p: WebExtension.Port) {
+                    backgroundPlayPorts.remove(p)
+                }
+            })
+            runCatching {
+                val payload = org.json.JSONObject().apply {
+                    put("type", "backgroundPlayConfig")
+                    put("enabled", BrowserBehaviorStore.backgroundPlayEnabled)
+                }
+                port.postMessage(payload)
+            }
+        }
+    }
+
+    fun broadcastBackgroundPlayConfig(enabled: Boolean) {
+        val payload = org.json.JSONObject().apply {
+            put("type", "backgroundPlayConfig")
+            put("enabled", enabled)
+        }
+        backgroundPlayPorts.forEach { port ->
+            runCatching { port.postMessage(payload) }.onFailure {
+                backgroundPlayPorts.remove(port)
+            }
         }
     }
 

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../../theme/tokens/app_radius.dart';
 import '../../downloads/widgets/add_download_dialog.dart';
 import '../models/browser_tab.dart';
 import '../models/home_content_item.dart';
@@ -8,6 +7,7 @@ import '../services/bookmarks_service.dart';
 import '../services/quick_links_service.dart';
 import 'add_quick_link_dialog.dart';
 import 'browser_tabs_sheet.dart';
+import 'browser_toast.dart';
 import 'media_grabber_sheet.dart';
 
 export 'media_grabber_sheet.dart' show DetectedMedia;
@@ -18,11 +18,7 @@ class BrowserShortcutHelper {
   static Future<void> openAddQuickLink(BuildContext context) async {
     final item = await AddQuickLinkDialog.show(context);
     if (item != null && context.mounted) {
-      ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(
-        content: Text('Added "${item.title}" to shortcuts'),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
-      ));
+      BrowserToast.show(context, message: 'Added "${item.title}" to shortcuts');
     }
   }
 
@@ -61,11 +57,10 @@ class BrowserShortcutHelper {
     final title = tab.title.isNotEmpty ? tab.title : tab.url;
     final wasAdded = await BookmarksService.instance.toggleBookmark(url: tab.url, title: title);
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(
-      content: Text(wasAdded ? 'Page added to bookmarks' : 'Bookmark removed'),
-      behavior: SnackBarBehavior.floating,
-      duration: const Duration(seconds: 2),
-    ));
+    BrowserToast.show(
+      context,
+      message: wasAdded ? 'Page added to bookmarks' : 'Bookmark removed',
+    );
   }
 
   static void sharePage(String url, String title) {

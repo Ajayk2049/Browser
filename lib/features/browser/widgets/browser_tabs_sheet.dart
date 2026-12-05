@@ -35,6 +35,7 @@ class BrowserTabsSheet extends StatefulWidget {
 class _BrowserTabsSheetState extends State<BrowserTabsSheet> {
   late final List<BrowserTabInfo> _normalTabs;
   late final List<BrowserTabInfo> _privateTabs;
+  late final List<RecentlyClosedTab> _recentlyClosedTabs;
   late int _seg;
 
   @override
@@ -42,6 +43,7 @@ class _BrowserTabsSheetState extends State<BrowserTabsSheet> {
     super.initState();
     _normalTabs = List.from(widget.normalTabs);
     _privateTabs = List.from(widget.privateTabs);
+    _recentlyClosedTabs = List.from(widget.recentlyClosedTabs);
     _seg = widget.initialSegment.clamp(0, 1);
   }
 
@@ -50,7 +52,18 @@ class _BrowserTabsSheetState extends State<BrowserTabsSheet> {
       if (isPriv) {
         _privateTabs.removeWhere((t) => t.id == id);
       } else {
-        _normalTabs.removeWhere((t) => t.id == id);
+        final idx = _normalTabs.indexWhere((t) => t.id == id);
+        if (idx >= 0) {
+          final closed = _normalTabs.removeAt(idx);
+          if (closed.url.isNotEmpty) {
+            _recentlyClosedTabs
+              ..removeWhere((t) => t.url == closed.url)
+              ..insert(0, RecentlyClosedTab(url: closed.url, title: closed.title));
+            if (_recentlyClosedTabs.length > 15) {
+              _recentlyClosedTabs.removeRange(15, _recentlyClosedTabs.length);
+            }
+          }
+        }
       }
     });
     widget.onClose(id, isPriv);
@@ -108,7 +121,7 @@ class _BrowserTabsSheetState extends State<BrowserTabsSheet> {
               ),
               const SizedBox(height: 14),
               Flexible(
-                child: currentTabs.isEmpty && (isPriv || widget.recentlyClosedTabs.isEmpty)
+                child: currentTabs.isEmpty && (isPriv || _recentlyClosedTabs.isEmpty)
                     ? _buildEmptyState(isPriv, dark || isPriv)
                     : ListView(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -122,7 +135,7 @@ class _BrowserTabsSheetState extends State<BrowserTabsSheet> {
                               onClose: () => _handleClose(currentTabs[i].id, isPriv),
                             ),
                           ],
-                          if (!isPriv && widget.recentlyClosedTabs.isNotEmpty) ...[
+                          if (!isPriv && _recentlyClosedTabs.isNotEmpty) ...[
                             if (currentTabs.isNotEmpty) const SizedBox(height: 18),
                             const Padding(
                               padding: EdgeInsets.only(left: 4, bottom: 8),
@@ -137,7 +150,7 @@ class _BrowserTabsSheetState extends State<BrowserTabsSheet> {
                                 ),
                               ),
                             ),
-                            for (final closed in widget.recentlyClosedTabs)
+                            for (final closed in _recentlyClosedTabs)
                               _RecentClosedTile(
                                 tab: closed,
                                 dark: dark,

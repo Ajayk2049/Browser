@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import '../../browser/widgets/browser_toast.dart';
 import '../models/settings_search_entry.dart';
 import '../services/appearance_settings_service.dart';
 import '../services/browser_behavior_settings_service.dart';
@@ -428,8 +429,6 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   }
 
   void _showNotice(BuildContext context, String text) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 2), behavior: SnackBarBehavior.floating));
+    BrowserToast.show(context, message: text);
   }
 }
