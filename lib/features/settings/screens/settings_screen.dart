@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import '../models/settings_search_entry.dart';
 import '../services/appearance_settings_service.dart';
 import '../services/browser_behavior_settings_service.dart';
 import '../widgets/settings_app_bar.dart';
@@ -18,6 +19,9 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObserver {
   static const MethodChannel _channel = MethodChannel('com.dab/downloader');
+  final TextEditingController _searchController = TextEditingController();
+  bool _isSearching = false;
+  String _searchQuery = '';
   bool _autofillSupported = true;
   bool _autofillEnabled = false;
   String _autofillServiceName = '';
@@ -31,6 +35,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
   @override
   void dispose() {
+    _searchController.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -84,11 +89,22 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       backgroundColor: scaffoldBg,
       appBar: SettingsAppBar(
         onBack: () => Navigator.of(context).maybePop(),
-        onSearch: () => _showSearchHint(context),
+        isSearching: _isSearching,
+        searchController: _searchController,
+        onSearch: () => setState(() => _isSearching = true),
+        onSearchChanged: (q) => setState(() => _searchQuery = q),
+        onCloseSearch: () => setState(() {
+          _isSearching = false;
+          _searchQuery = '';
+          _searchController.clear();
+        }),
       ),
       body: ListenableBuilder(
         listenable: Listenable.merge([appearanceService, behaviorService]),
         builder: (context, _) {
+          if (_isSearching && _searchQuery.trim().isNotEmpty) {
+            return _buildSearchResults(context, appearanceService, behaviorService, isDark, headerColor);
+          }
           return ListView(
             padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 32.0),
             children: [
@@ -281,11 +297,139 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     );
   }
 
+  Widget _buildSearchResults(
+    BuildContext context,
+    AppearanceSettingsService appearanceService,
+    BrowserBehaviorSettingsService behaviorService,
+    bool isDark,
+    Color headerColor,
+  ) {
+    final entries = <SettingsSearchEntry>[
+      SettingsSearchEntry(
+        section: 'Browsing',
+        keywords: const ['startup', 'new tab', 'url', 'top sites', 'bookmarks bar', 'saved pages'],
+        row: SettingsRowItem(
+          icon: PhosphorIcons.house,
+          title: 'Homepage',
+          subtitle: 'Choose the page that opens on every new tab',
+          trailing: _buildChevron(isDark),
+          onTap: () => context.push('/settings/homepage'),
+        ),
+      ),
+      SettingsSearchEntry(
+        section: 'Browsing',
+        keywords: const ['google', 'duckduckgo', 'bing', 'brave', 'startpage', 'safe search', 'suggestions'],
+        row: SettingsRowItem(
+          icon: PhosphorIcons.magnifyingGlass,
+          title: 'Default search engine',
+          subtitle: 'Pick the engine that powers the omnibox',
+          trailing: _buildChevron(isDark),
+          onTap: () => context.push('/settings/search-engine'),
+        ),
+      ),
+      SettingsSearchEntry(
+        section: 'Browsing',
+        keywords: const ['external apps', 'intent', 'ask before opening', 'open in app', 'keep in browser'],
+        row: SettingsRowItem(
+          icon: PhosphorIcons.arrowSquareOut,
+          title: 'App links',
+          subtitle: behaviorService.appLinksMode.label,
+          trailing: _buildChevron(isDark),
+          onTap: () => context.push('/settings/app-links'),
+        ),
+      ),
+      SettingsSearchEntry(
+        section: 'Browsing',
+        keywords: const ['background play', 'lockscreen', 'pip', 'picture in picture', 'notification controls', 'audio', 'video'],
+        row: SettingsRowItem(
+          icon: PhosphorIcons.playCircle,
+          title: 'Media & playback',
+          subtitle: 'Background play, controls, and Picture-in-Picture',
+          trailing: _buildChevron(isDark),
+          onTap: () => context.push('/settings/media-playback'),
+        ),
+      ),
+      SettingsSearchEntry(
+        section: 'Appearance',
+        keywords: const ['dark mode', 'light mode', 'system', 'color'],
+        row: SettingsRowItem(
+          icon: PhosphorIcons.circleHalf,
+          title: 'Theme',
+          subtitle: 'Follow system, light, or dark',
+          trailing: _buildValueWithChevron(appearanceService.settings.themeModeName, isDark),
+          onTap: () => context.push('/settings/theme'),
+        ),
+      ),
+      SettingsSearchEntry(
+        section: 'Appearance',
+        keywords: const ['font', 'zoom', 'scale', 'reading'],
+        row: SettingsRowItem(
+          icon: PhosphorIcons.textAa,
+          title: 'Text size',
+          subtitle: 'Scale page text for easier reading',
+          trailing: _buildValueWithChevron('${appearanceService.textZoomPercent}%', isDark),
+          onTap: () => context.push('/settings/text-size'),
+        ),
+      ),
+      SettingsSearchEntry(
+        section: 'Extensions & Data',
+        keywords: const ['passwords', 'autofill', 'bitwarden', 'google'],
+        row: SettingsRowItem(
+          icon: PhosphorIcons.key,
+          title: 'Passwords & Autofill',
+          subtitle: _autofillSubtitle,
+          trailing: _buildChevron(isDark),
+          onTap: _autofillSupported ? _openAutofillSettings : null,
+        ),
+      ),
+      SettingsSearchEntry(
+        section: 'Extensions & Data',
+        keywords: const ['addons', 'ublock', 'xpi'],
+        row: SettingsRowItem(
+          icon: PhosphorIcons.puzzlePiece,
+          title: 'Extensions',
+          subtitle: 'Manage add-ons and web extensions',
+          trailing: _buildChevron(isDark),
+          onTap: () => context.push('/settings/extensions'),
+        ),
+      ),
+      SettingsSearchEntry(
+        section: 'Extensions & Data',
+        keywords: const ['history', 'cache', 'cookies', 'erase', 'storage'],
+        row: SettingsRowItem(
+          icon: PhosphorIcons.broom,
+          title: 'Clear browsing data',
+          subtitle: 'Erase history, cache, cookies & tokens',
+          trailing: _buildChevron(isDark),
+          onTap: () => context.push('/settings/clear-data'),
+        ),
+      ),
+    ];
+
+    final matches = entries.where((e) => e.matches(_searchQuery)).toList();
+    if (matches.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24.0),
+          child: Text(
+            'No settings match "$_searchQuery"',
+            style: TextStyle(fontFamily: 'Inter', fontSize: 14.0, color: headerColor),
+          ),
+        ),
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 32.0),
+      children: [
+        _buildSectionHeader('RESULTS (${matches.length})', headerColor),
+        SettingsGroupCard(items: [for (final m in matches) m.row]),
+      ],
+    );
+  }
+
   void _showNotice(BuildContext context, String text) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 2), behavior: SnackBarBehavior.floating));
   }
-
-  void _showSearchHint(BuildContext context) => _showNotice(context, 'Type in the omnibox to search or filter settings');
 }

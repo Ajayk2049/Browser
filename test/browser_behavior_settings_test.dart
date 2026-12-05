@@ -104,6 +104,17 @@ void main() {
       await tester.tap(find.text('Background & lockscreen play'));
       await tester.pumpAndSettle();
       expect(BrowserBehaviorSettingsService.instance.backgroundPlayEnabled, isTrue);
+
+      router.pop();
+      await tester.pumpAndSettle();
+
+      // Open inline search in Settings and filter by sub-page keyword ("pip").
+      await tester.tap(find.byType(IconButton).last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'pip');
+      await tester.pumpAndSettle();
+      expect(find.text('Media & playback'), findsOneWidget);
+      expect(find.text('Homepage'), findsNothing);
     });
   });
 }

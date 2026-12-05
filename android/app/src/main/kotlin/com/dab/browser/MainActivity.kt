@@ -336,6 +336,21 @@ class MainActivity : FlutterActivity() {
                     pendingExternalUrl = null
                     result.success(url)
                 }
+                "copyImageToClipboard" -> {
+                    val url = call.argument<String>("url") ?: ""
+                    CoroutineScope(Dispatchers.Main).launch {
+                        val ok = BrowserPageActionHelper.copyImageToClipboard(this@MainActivity, url)
+                        result.success(ok)
+                    }
+                }
+                "addToHomeScreen" -> {
+                    val url = call.argument<String>("url") ?: ""
+                    val title = call.argument<String>("title") ?: ""
+                    CoroutineScope(Dispatchers.Main).launch {
+                        val status = BrowserPageActionHelper.addToHomeScreen(this@MainActivity, url, title)
+                        result.success(status)
+                    }
+                }
                 else -> result.notImplemented()
             }
         }

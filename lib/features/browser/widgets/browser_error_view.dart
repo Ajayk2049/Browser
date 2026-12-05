@@ -59,12 +59,18 @@ class _BrowserErrorViewState extends State<BrowserErrorView> {
       color: bg,
       width: double.infinity,
       height: double.infinity,
-      child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Column(
+      child: RefreshIndicator(
+        onRefresh: () async => widget.onReload(),
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: (constraints.maxHeight - 64).clamp(0.0, double.infinity)),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
@@ -217,6 +223,9 @@ class _BrowserErrorViewState extends State<BrowserErrorView> {
               ],
             ),
           ),
+        ),
+        ),
+        ),
         ),
       ),
     );

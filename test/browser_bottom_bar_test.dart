@@ -116,6 +116,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Desktop mode'), findsNothing);
       expect(find.text('Mobile mode'), findsNothing);
+      expect(find.text('Save as PDF'), findsNothing);
+      expect(find.text('Print'), findsNothing);
+      expect(find.text('Add to Home screen'), findsNothing);
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 
@@ -136,6 +139,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Desktop mode'), findsOneWidget);
       expect(find.text('Mobile mode'), findsNothing);
+      expect(find.text('Save as PDF'), findsOneWidget);
+      expect(find.text('Print'), findsOneWidget);
+      expect(find.text('Add to Home screen'), findsOneWidget);
       await tester.tap(find.text('Desktop mode'));
       await tester.pumpAndSettle();
       expect(selectedAction, BrowserMenuAction.desktopMode);

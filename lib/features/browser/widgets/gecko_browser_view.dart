@@ -73,6 +73,22 @@ class GeckoBrowserController {
     await _channel?.invokeMethod('clearFindInPage');
   }
 
+  Future<String?> saveAsPdf() async {
+    try {
+      return await _channel?.invokeMethod<String>('saveAsPdf');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<bool> printPage() async {
+    try {
+      return await _channel?.invokeMethod<bool>('printPage') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> setChromeVisible(bool visible) async {
     await _channel?.invokeMethod('setChromeVisible', {'visible': visible});
   }
@@ -263,6 +279,7 @@ class _GeckoBrowserViewState extends State<GeckoBrowserView> with WidgetsBinding
       'isDesktopMode': widget.isDesktopMode,
       // Native pull-to-refresh styling (the gesture is handled inside the
       // Android view because it owns all touch events on the web page).
+      'surfaceColor': colorScheme.surface.toARGB32(),
       'refreshColor': colorScheme.primary.toARGB32(),
       'refreshBackgroundColor': colorScheme.surfaceContainerHighest.toARGB32(),
     };

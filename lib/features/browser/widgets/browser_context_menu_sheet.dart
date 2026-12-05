@@ -15,6 +15,7 @@ enum BrowserContextAction {
   shareLink,
   openMediaInNewTab,
   saveMedia,
+  copyImage,
   copyMediaAddress,
   shareMedia,
 }
@@ -143,6 +144,12 @@ class BrowserContextMenuSheet extends StatelessWidget {
                       label: 'Save $mediaLabel',
                       onTap: () => Navigator.pop(context, BrowserContextAction.saveMedia),
                     ),
+                    if (element.isImage)
+                      _ActionTile(
+                        icon: PhosphorIcons.image,
+                        label: 'Copy image',
+                        onTap: () => Navigator.pop(context, BrowserContextAction.copyImage),
+                      ),
                     _ActionTile(
                       icon: PhosphorIcons.linkSimple,
                       label: 'Copy $mediaLabel address',

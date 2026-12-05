@@ -84,3 +84,23 @@ class BrowserTabSession {
     );
   }
 }
+
+/// Snapshot of a recently closed normal tab for Undo & reopening.
+class RecentlyClosedTab {
+  final String url;
+  final String title;
+  final bool isDesktopMode;
+
+  const RecentlyClosedTab({
+    required this.url,
+    required this.title,
+    this.isDesktopMode = false,
+  });
+
+  String get displayTitle {
+    final trimmed = title.trim();
+    if (trimmed.isNotEmpty && trimmed.toLowerCase() != 'home') return trimmed;
+    final host = Uri.tryParse(url)?.host ?? '';
+    return host.isNotEmpty ? host : url;
+  }
+}

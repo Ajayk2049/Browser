@@ -11,6 +11,9 @@ enum BrowserMenuAction {
   findInPage(PhosphorIcons.magnifyingGlassPlus, 'Find in page'),
   desktopMode(PhosphorIcons.desktop, 'Desktop mode'),
   fullScreen(PhosphorIcons.arrowsOut, 'Full screen'),
+  saveAsPdf(PhosphorIcons.filePdf, 'Save as PDF'),
+  printPage(PhosphorIcons.printer, 'Print'),
+  addToHomeScreen(PhosphorIcons.appWindow, 'Add to Home screen'),
   history(PhosphorIcons.clockCounterClockwise, 'History'),
   bookmarks(PhosphorIcons.bookmarksSimple, 'Bookmarks'),
   settings(PhosphorIcons.gearSix, 'Settings');
@@ -221,22 +224,30 @@ class _BrowserMenuCard extends StatelessWidget {
           border: Border.all(color: border),
         ),
         clipBehavior: Clip.antiAlias,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildItem(BrowserMenuAction.forward, enabled: canGoForward),
-            _buildItem(BrowserMenuAction.findInPage),
-            if (!isHome) _buildItem(BrowserMenuAction.desktopMode),
-            _buildItem(BrowserMenuAction.fullScreen),
-            Divider(height: 1, thickness: 1, color: border),
-            for (final a in const [
-              BrowserMenuAction.history,
-              BrowserMenuAction.bookmarks,
-            ])
-              _buildItem(a),
-            Divider(height: 1, thickness: 1, color: border),
-            _buildItem(BrowserMenuAction.settings),
-          ],
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildItem(BrowserMenuAction.forward, enabled: canGoForward),
+              _buildItem(BrowserMenuAction.findInPage),
+              if (!isHome) _buildItem(BrowserMenuAction.desktopMode),
+              _buildItem(BrowserMenuAction.fullScreen),
+              if (!isHome) ...[
+                Divider(height: 1, thickness: 1, color: border),
+                _buildItem(BrowserMenuAction.saveAsPdf),
+                _buildItem(BrowserMenuAction.printPage),
+                _buildItem(BrowserMenuAction.addToHomeScreen),
+              ],
+              Divider(height: 1, thickness: 1, color: border),
+              for (final a in const [
+                BrowserMenuAction.history,
+                BrowserMenuAction.bookmarks,
+              ])
+                _buildItem(a),
+              Divider(height: 1, thickness: 1, color: border),
+              _buildItem(BrowserMenuAction.settings),
+            ],
+          ),
         ),
       ),
     );

@@ -78,10 +78,12 @@ class BrowserShortcutHelper {
     BuildContext context, {
     required List<BrowserTabInfo> normalTabs,
     required List<BrowserTabInfo> privateTabs,
+    List<RecentlyClosedTab> recentlyClosedTabs = const [],
     int initialSegment = 0,
     required void Function(String id, bool isPrivate) onSelect,
     required void Function(String id, bool isPrivate) onClose,
     required void Function(bool isPrivate) onNewTab,
+    ValueChanged<RecentlyClosedTab>? onReopenClosed,
   }) {
     return showModalBottomSheet<void>(
       context: context,
@@ -91,10 +93,17 @@ class BrowserShortcutHelper {
         builder: (ctx, setSheetState) => BrowserTabsSheet(
           normalTabs: normalTabs,
           privateTabs: privateTabs,
+          recentlyClosedTabs: recentlyClosedTabs,
           initialSegment: initialSegment,
           onSelect: (id, isPrivate) { onSelect(id, isPrivate); Navigator.of(sCtx).pop(); },
           onClose: (id, isPrivate) { onClose(id, isPrivate); setSheetState(() {}); },
           onNewTab: (isPrivate) { onNewTab(isPrivate); Navigator.of(sCtx).pop(); },
+          onReopenClosed: onReopenClosed == null
+              ? null
+              : (tab) {
+                  Navigator.of(sCtx).pop();
+                  onReopenClosed(tab);
+                },
         ),
       ),
     );

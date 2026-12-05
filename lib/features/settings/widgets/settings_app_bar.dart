@@ -10,6 +10,10 @@ class SettingsAppBar extends StatelessWidget implements PreferredSizeWidget {
   final Widget? customTrailing;
   final String title;
   final bool showSearch;
+  final bool isSearching;
+  final TextEditingController? searchController;
+  final ValueChanged<String>? onSearchChanged;
+  final VoidCallback? onCloseSearch;
 
   const SettingsAppBar({
     super.key,
@@ -19,6 +23,10 @@ class SettingsAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.customTrailing,
     this.title = 'Settings',
     this.showSearch = true,
+    this.isSearching = false,
+    this.searchController,
+    this.onSearchChanged,
+    this.onCloseSearch,
   });
 
   @override
@@ -28,6 +36,9 @@ class SettingsAppBar extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final fgColor = isDark ? Colors.white : const Color(0xFF0F172A);
+    final hintColor = isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8);
+    final fieldBg = isDark ? const Color(0xFF131722) : Colors.white;
+    final fieldBorder = isDark ? const Color(0xFF272E3F) : const Color(0xFFE2E8F0);
 
     return SafeArea(
       bottom: false,
@@ -36,29 +47,57 @@ class SettingsAppBar extends StatelessWidget implements PreferredSizeWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16.0),
         child: Row(
           children: [
-            // Circular Back Button (40x40dp matching Download Manager)
             _CircleButton(
-              onTap: onBack,
+              onTap: isSearching ? (onCloseSearch ?? onBack) : onBack,
               isDark: isDark,
               child: Icon(PhosphorIcons.caretLeft, size: 20.0, color: fgColor),
             ),
-            // Centered Title
+            const SizedBox(width: 10.0),
             Expanded(
-              child: Center(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 17.0,
-                    fontWeight: FontWeight.w600,
-                    color: fgColor,
-                    letterSpacing: -0.2,
-                  ),
-                ),
-              ),
+              child: isSearching
+                  ? Container(
+                      height: 40.0,
+                      padding: const EdgeInsets.symmetric(horizontal: 14.0),
+                      decoration: BoxDecoration(
+                        color: fieldBg,
+                        borderRadius: BorderRadius.circular(20.0),
+                        border: Border.all(color: fieldBorder),
+                      ),
+                      alignment: Alignment.center,
+                      child: TextField(
+                        controller: searchController,
+                        autofocus: true,
+                        onChanged: onSearchChanged,
+                        style: TextStyle(fontFamily: 'Inter', fontSize: 14.0, color: fgColor),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          border: InputBorder.none,
+                          hintText: 'Search settings...',
+                          hintStyle: TextStyle(fontFamily: 'Inter', fontSize: 14.0, color: hintColor),
+                        ),
+                      ),
+                    )
+                  : Center(
+                      child: Text(
+                        title,
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 17.0,
+                          fontWeight: FontWeight.w600,
+                          color: fgColor,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                    ),
             ),
-            // Trailing action or placeholder to keep title centered
-            if (customTrailing != null)
+            const SizedBox(width: 10.0),
+            if (isSearching)
+              _CircleButton(
+                onTap: onCloseSearch,
+                isDark: isDark,
+                child: Icon(PhosphorIcons.x, size: 18.0, color: fgColor),
+              )
+            else if (customTrailing != null)
               customTrailing!
             else if (onMore != null)
               _CircleButton(

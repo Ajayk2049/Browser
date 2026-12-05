@@ -9,19 +9,23 @@ import 'tab_favicon.dart';
 class BrowserTabsSheet extends StatefulWidget {
   final List<BrowserTabInfo> normalTabs;
   final List<BrowserTabInfo> privateTabs;
+  final List<RecentlyClosedTab> recentlyClosedTabs;
   final int initialSegment;
   final void Function(String id, bool isPrivate) onSelect;
   final void Function(String id, bool isPrivate) onClose;
   final void Function(bool isPrivate) onNewTab;
+  final ValueChanged<RecentlyClosedTab>? onReopenClosed;
 
   const BrowserTabsSheet({
     super.key,
     required this.normalTabs,
     required this.privateTabs,
+    this.recentlyClosedTabs = const [],
     this.initialSegment = 0,
     required this.onSelect,
     required this.onClose,
     required this.onNewTab,
+    this.onReopenClosed,
   });
 
   @override
@@ -104,18 +108,43 @@ class _BrowserTabsSheetState extends State<BrowserTabsSheet> {
               ),
               const SizedBox(height: 14),
               Flexible(
-                child: currentTabs.isEmpty
+                child: currentTabs.isEmpty && (isPriv || widget.recentlyClosedTabs.isEmpty)
                     ? _buildEmptyState(isPriv, dark || isPriv)
-                    : ListView.separated(
+                    : ListView(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                        itemCount: currentTabs.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 10),
-                        itemBuilder: (_, i) => TabItemTile(
-                          tab: currentTabs[i],
-                          dark: dark || isPriv,
-                          onSelect: () => widget.onSelect(currentTabs[i].id, isPriv),
-                          onClose: () => _handleClose(currentTabs[i].id, isPriv),
-                        ),
+                        children: [
+                          for (int i = 0; i < currentTabs.length; i++) ...[
+                            if (i > 0) const SizedBox(height: 10),
+                            TabItemTile(
+                              tab: currentTabs[i],
+                              dark: dark || isPriv,
+                              onSelect: () => widget.onSelect(currentTabs[i].id, isPriv),
+                              onClose: () => _handleClose(currentTabs[i].id, isPriv),
+                            ),
+                          ],
+                          if (!isPriv && widget.recentlyClosedTabs.isNotEmpty) ...[
+                            if (currentTabs.isNotEmpty) const SizedBox(height: 18),
+                            const Padding(
+                              padding: EdgeInsets.only(left: 4, bottom: 8),
+                              child: Text(
+                                'RECENTLY CLOSED',
+                                style: TextStyle(
+                                  fontFamily: 'Inter',
+                                  fontSize: 11.0,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 0.6,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                            ),
+                            for (final closed in widget.recentlyClosedTabs)
+                              _RecentClosedTile(
+                                tab: closed,
+                                dark: dark,
+                                onTap: () => widget.onReopenClosed?.call(closed),
+                              ),
+                          ],
+                        ],
                       ),
               ),
             ],
@@ -194,6 +223,69 @@ class _SegControl extends StatelessWidget {
           const SizedBox(width: 4),
           TabSheetSegmentBtn('Private', PhosphorIcons.eyeglasses, privateCount > 0 ? privateCount : null, seg == 1, dark, () => onSeg(1)),
         ],
+      ),
+    );
+  }
+}
+
+class _RecentClosedTile extends StatelessWidget {
+  final RecentlyClosedTab tab;
+  final bool dark;
+  final VoidCallback onTap;
+
+  const _RecentClosedTile({
+    required this.tab,
+    required this.dark,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = dark ? const Color(0xFF1A1F2C) : const Color(0xFFF8FAFC);
+    final brd = dark ? const Color(0xFF272E3F) : const Color(0xFFE2E8F0);
+    final fg = dark ? Colors.white : const Color(0xFF0F172A);
+    const muted = Color(0xFF64748B);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: brd),
+          ),
+          child: Row(
+            children: [
+              TabFavicon(url: tab.url, dark: dark),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      tab.displayTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.bodyMd.copyWith(fontWeight: FontWeight.w600, color: fg),
+                    ),
+                    Text(
+                      tab.url,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.bodySm.copyWith(color: muted),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(PhosphorIcons.arrowCounterClockwise, size: 18, color: muted),
+            ],
+          ),
+        ),
       ),
     );
   }

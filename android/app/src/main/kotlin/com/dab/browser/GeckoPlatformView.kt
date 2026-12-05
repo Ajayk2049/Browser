@@ -9,11 +9,15 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.autofill.AutofillManager
+import android.widget.FrameLayout
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.platform.PlatformView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.mozilla.geckoview.*
 
 class GeckoPlatformView(
@@ -35,6 +39,10 @@ class GeckoPlatformView(
     }
 
     private val geckoContext: Context = context
+    private val rootContainer: FrameLayout = FrameLayout(context).apply {
+        clipChildren = true
+        clipToPadding = true
+    }
     private val geckoView = RefreshAwareGeckoView(context)
     /** Pull-to-refresh container; only pulls while the touched scroller is at the top. */
     private val pullToRefresh: SwipeRefreshLayout =
@@ -172,6 +180,9 @@ class GeckoPlatformView(
     }
 
     private fun setupPullToRefresh(params: Map<String?, Any?>?) {
+        (params?.get("surfaceColor") as? Number)?.let {
+            rootContainer.setBackgroundColor(it.toInt())
+        }
         (params?.get("refreshColor") as? Number)?.let {
             pullToRefresh.setColorSchemeColors(it.toInt())
         }
@@ -181,6 +192,13 @@ class GeckoPlatformView(
         pullToRefresh.addView(
             geckoView,
             ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        rootContainer.addView(
+            pullToRefresh,
+            FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
@@ -231,9 +249,11 @@ class GeckoPlatformView(
                 .translationY(targetY)
                 .setDuration(200L)
                 .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .withEndAction { geckoView.requestLayout() }
                 .start()
         } else {
             pullToRefresh.translationY = targetY
+            geckoView.requestLayout()
         }
     }
 
@@ -367,6 +387,17 @@ class GeckoPlatformView(
             }
         }
         session.mediaSessionDelegate = BrowserMediaCoordinator.createDelegate(geckoContext, session, isPrivateMode)
+        session.printDelegate = object : GeckoSession.PrintDelegate {
+            override fun onPrintWithStatus(pdfStream: java.io.InputStream): GeckoResult<Boolean> {
+                val activity = geckoContext.findActivity() ?: return GeckoResult.fromValue(false)
+                val out = GeckoResult<Boolean>()
+                CoroutineScope(Dispatchers.Main).launch {
+                    val ok = BrowserPageActionHelper.printPdfStream(activity, pdfStream, currentTitle)
+                    out.complete(ok)
+                }
+                return out
+            }
+        }
         session.contentBlockingDelegate = object : ContentBlocking.Delegate {
             override fun onContentBlocked(s: GeckoSession, event: ContentBlocking.BlockEvent) {
                 android.util.Log.d("ExtDebug", "Blocked content: uri=${event.uri}")
@@ -680,7 +711,7 @@ class GeckoPlatformView(
         session.settings.suspendMediaWhenInactive = !BrowserBehaviorStore.backgroundPlayEnabled
     }
 
-    override fun getView(): View = pullToRefresh
+    override fun getView(): View = rootContainer
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
@@ -805,6 +836,37 @@ class GeckoPlatformView(
             "clearFindInPage" -> {
                 if (session.isOpen) session.finder.clear()
                 result.success(true)
+            }
+            "saveAsPdf" -> {
+                if (!session.isOpen) {
+                    result.success(null)
+                    return
+                }
+                session.saveAsPdf().accept({ stream ->
+                    if (stream == null) {
+                        result.success(null)
+                        return@accept
+                    }
+                    CoroutineScope(Dispatchers.Main).launch {
+                        val savedName = BrowserPageActionHelper.savePdfToDownloads(geckoContext, stream, currentTitle)
+                        result.success(savedName)
+                    }
+                }, { err ->
+                    android.util.Log.e("BrowserPdf", "saveAsPdf failed", err)
+                    result.success(null)
+                })
+            }
+            "printPage" -> {
+                if (!session.isOpen) {
+                    result.success(false)
+                    return
+                }
+                session.didPrintPageContent().accept({ ok ->
+                    result.success(ok == true)
+                }, { err ->
+                    android.util.Log.e("BrowserPrint", "printPage failed", err)
+                    result.success(false)
+                })
             }
             else -> result.notImplemented()
         }

@@ -60,6 +60,7 @@ void main() {
     expect(find.text('Copy link address'), findsOneWidget);
     expect(find.text('Open image in new tab'), findsOneWidget);
     expect(find.text('Save image'), findsOneWidget);
+    expect(find.text('Copy image'), findsOneWidget);
     expect(find.text('Copy image address'), findsOneWidget);
     expect(find.text('Share image'), findsOneWidget);
   });

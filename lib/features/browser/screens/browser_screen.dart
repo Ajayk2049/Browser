@@ -48,6 +48,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   late final AnimationController _chromeController;
   late final Animation<double> _chromeAnimation;
   final List<BrowserTabSession> _normalTabs = [], _privateTabs = [];
+  final List<RecentlyClosedTab> _recentlyClosedTabs = [];
   final List<DetectedMedia> _detectedMedia = [];
   bool _isPrivateMode = false, _isFindInPageVisible = false, _isFullScreen = false, _isAppFullScreen = false;
   bool _isChromeVisible = true, _isAddressBarFocused = false, _isInPipMode = false;
@@ -264,8 +265,9 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
 
   void _syncData() { if (mounted) setState(() {}); }
 
-  BrowserTabSession _createTab([String url = _homeUrl, bool isPrivate = false]) {
-    final tab = BrowserTabSession(id: 'tab-${_tabSequence++}', controller: GeckoBrowserController(), url: url, isPrivate: isPrivate);
+  BrowserTabSession _createTab([String url = _homeUrl, bool isPrivate = false, bool isDesktopMode = false]) {
+    final tab = BrowserTabSession(id: 'tab-${_tabSequence++}', controller: GeckoBrowserController(), url: url, isPrivate: isPrivate)
+      ..isDesktopMode = isDesktopMode;
     if (isPrivate) { _privateTabs.add(tab); _notifyPrivateCount(); } else { _normalTabs.add(tab); }
     return tab;
   }
@@ -328,7 +330,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     _setChromeVisible(true);
   }
 
-  void _openInNewTab(String url, {bool? isPrivate}) {
+  void _openInNewTab(String url, {bool? isPrivate, bool isDesktopMode = false}) {
     if (url.trim().isEmpty) return;
     if (_isFindInPageVisible) { _isFindInPageVisible = false; _activeTab.controller.clearFindInPage(); }
     final oldTab = _activeTab;
@@ -336,7 +338,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     final priv = isPrivate ?? _isPrivateMode;
     setState(() {
       _isPrivateMode = priv;
-      final tab = _createTab(url, priv)..isLoaded = true;
+      final tab = _createTab(url, priv, isDesktopMode)..isLoaded = true;
       _activeTabId = tab.id;
       _urlController.text = url;
       _detectedMedia.clear();
@@ -376,6 +378,9 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       case BrowserContextAction.saveMedia:
         _promptDownload(element.srcUri);
         break;
+      case BrowserContextAction.copyImage:
+        unawaited(_copyImageToClipboard(element.srcUri));
+        break;
       case BrowserContextAction.copyMediaAddress:
         await Clipboard.setData(ClipboardData(text: element.srcUri));
         _showToast(element.isImage ? 'Image address copied' : 'Media address copied');
@@ -393,14 +398,37 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       ..showSnackBar(SnackBar(content: Text(message), behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2)));
   }
 
+  Future<void> _copyImageToClipboard(String url) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('copyImageToClipboard', {'url': url}) ?? false;
+      _showToast(ok ? 'Image copied to clipboard' : 'Unable to copy image');
+    } catch (_) {
+      _showToast('Unable to copy image');
+    }
+  }
+
   void _closeTab(String id, [bool? isPrivate]) {
     _lastCheckedVideoId = null;
+    RecentlyClosedTab? closedRecord;
     setState(() {
       final priv = isPrivate ?? _isPrivateMode;
       final pool = priv ? _privateTabs : _normalTabs;
       final idx = pool.indexWhere((t) => t.id == id);
       if (idx < 0) return;
-      pool.removeAt(idx);
+      final closed = pool.removeAt(idx);
+      if (!priv && !closed.isHome && closed.url.isNotEmpty) {
+        closedRecord = RecentlyClosedTab(
+          url: closed.url,
+          title: closed.title,
+          isDesktopMode: closed.isDesktopMode,
+        );
+        _recentlyClosedTabs
+          ..removeWhere((t) => t.url == closed.url)
+          ..insert(0, closedRecord!);
+        if (_recentlyClosedTabs.length > 15) {
+          _recentlyClosedTabs.removeRange(15, _recentlyClosedTabs.length);
+        }
+      }
       if (priv) _notifyPrivateCount();
       if (pool.isEmpty) {
         if (priv) {
@@ -415,6 +443,27 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     });
     if (!_activeTab.isHome) _activeTab.controller.setActive(true);
     _setChromeVisible(true);
+    if (closedRecord != null && mounted) {
+      final rec = closedRecord!;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Closed "${rec.displayTitle}"'),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 4),
+            action: SnackBarAction(
+              label: 'Undo',
+              onPressed: () => _reopenClosedTab(rec),
+            ),
+          ),
+        );
+    }
+  }
+
+  void _reopenClosedTab(RecentlyClosedTab rec) {
+    setState(() => _recentlyClosedTabs.remove(rec));
+    _openInNewTab(rec.url, isPrivate: false, isDesktopMode: rec.isDesktopMode);
   }
 
   void _closeAllPrivateTabs() {
@@ -434,8 +483,12 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       context,
       normalTabs: [for (final t in _normalTabs) if (!t.isHome) t.info(isActive: !_isPrivateMode && t.id == _activeTabId)],
       privateTabs: [for (final t in _privateTabs) if (!t.isHome) t.info(isActive: _isPrivateMode && t.id == _activeTabId)],
+      recentlyClosedTabs: List.unmodifiable(_recentlyClosedTabs),
       initialSegment: _isPrivateMode ? 1 : 0,
-      onSelect: (id, priv) => _selectTab(id, priv), onClose: (id, priv) => _closeTab(id, priv), onNewTab: (priv) => _newTab(priv),
+      onSelect: (id, priv) => _selectTab(id, priv),
+      onClose: (id, priv) => _closeTab(id, priv),
+      onNewTab: (priv) => _newTab(priv),
+      onReopenClosed: _reopenClosedTab,
     );
   }
 
@@ -470,9 +523,47 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       else { setState(() { _isFindInPageVisible = true; _findCurrent = 0; _findTotal = 0; }); _setChromeVisible(true); }
     } else if (action == BrowserMenuAction.desktopMode) _toggleDesktopMode();
     else if (action == BrowserMenuAction.fullScreen) _toggleAppFullScreen();
+    else if (action == BrowserMenuAction.saveAsPdf) unawaited(_saveActivePageAsPdf());
+    else if (action == BrowserMenuAction.printPage) unawaited(_printActivePage());
+    else if (action == BrowserMenuAction.addToHomeScreen) unawaited(_addActivePageToHomeScreen());
     else if (action == BrowserMenuAction.settings) _openSettings();
     else if (action == BrowserMenuAction.bookmarks) _openBookmarks();
     else if (action == BrowserMenuAction.history) _openHistory();
+  }
+
+  Future<void> _saveActivePageAsPdf() async {
+    if (_activeTab.isHome || _activeTab.url.isEmpty) return;
+    _showToast('Saving page as PDF...');
+    final fileName = await _activeTab.controller.saveAsPdf();
+    if (!mounted) return;
+    _showToast(fileName != null ? 'Saved $fileName to Downloads' : 'Unable to save page as PDF');
+  }
+
+  Future<void> _printActivePage() async {
+    if (_activeTab.isHome || _activeTab.url.isEmpty) return;
+    final ok = await _activeTab.controller.printPage();
+    if (!mounted) return;
+    if (!ok) _showToast('Unable to open print preview');
+  }
+
+  Future<void> _addActivePageToHomeScreen() async {
+    if (_activeTab.isHome || _activeTab.url.isEmpty) return;
+    try {
+      final status = await _channel.invokeMethod<String>('addToHomeScreen', {
+        'url': _activeTab.url,
+        'title': _activeTab.title,
+      });
+      if (!mounted) return;
+      if (status == 'requested') {
+        _showToast('Shortcut prompt sent to home screen');
+      } else if (status == 'unsupported') {
+        _showToast('Your launcher does not support pinned shortcuts');
+      } else {
+        _showToast('Unable to create shortcut');
+      }
+    } catch (_) {
+      _showToast('Unable to create shortcut');
+    }
   }
 
   void _toggleBookmark() => BrowserShortcutHelper.toggleBookmark(context, _activeTab); void _sharePage() => BrowserShortcutHelper.sharePage(_activeTab.url, _activeTab.title);
