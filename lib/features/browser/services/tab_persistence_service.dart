@@ -8,20 +8,45 @@ class TabPersistenceRecord {
   final String id;
   final String url;
   final String title;
+  final int lastAccessedAtMs;
 
   const TabPersistenceRecord({
     required this.id,
     required this.url,
     required this.title,
+    this.lastAccessedAtMs = 0,
   });
 
-  Map<String, dynamic> toJson() => {'id': id, 'url': url, 'title': title};
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'url': url,
+        'title': title,
+        'lastAccessedAtMs': lastAccessedAtMs,
+      };
 
-  factory TabPersistenceRecord.fromJson(Map<String, dynamic> json) => TabPersistenceRecord(
-        id: json['id'] as String? ?? '',
-        url: json['url'] as String? ?? '',
-        title: json['title'] as String? ?? '',
-      );
+  factory TabPersistenceRecord.fromJson(Map<String, dynamic> json, {int? fallbackTimestampMs}) {
+    final rawTs = json['lastAccessedAtMs'];
+    final ts = rawTs is int
+        ? rawTs
+        : (fallbackTimestampMs ?? DateTime.now().millisecondsSinceEpoch);
+    return TabPersistenceRecord(
+      id: json['id'] as String? ?? '',
+      url: json['url'] as String? ?? '',
+      title: json['title'] as String? ?? '',
+      lastAccessedAtMs: ts,
+    );
+  }
+}
+
+/// Restored session snapshot containing non-expired tabs and last active URL.
+class TabSessionSnapshot {
+  final List<TabPersistenceRecord> tabs;
+  final String? activeTabUrl;
+
+  const TabSessionSnapshot({
+    this.tabs = const [],
+    this.activeTabUrl,
+  });
 }
 
 /// Service managing persistent tab sessions across app restarts.
@@ -32,31 +57,71 @@ class TabPersistenceService {
 
   static const String _fileName = 'tabs_session.json';
 
-  Future<List<TabPersistenceRecord>> loadSavedTabs() async {
+  static bool _isValidUrl(String url) =>
+      url.isNotEmpty && url != 'Welcome to Dab Browser' && url != 'dab.app/home';
+
+  /// Loads saved tabs, optionally pruning any inactive tab older than [autoCloseAfterDays].
+  Future<TabSessionSnapshot> loadSession({int? autoCloseAfterDays, DateTime? now}) async {
     try {
       final content = await StoragePersistenceHelper.readData(_fileName);
-      if (content != null && content.isNotEmpty) {
-        final decoded = jsonDecode(content) as List<dynamic>;
-        return decoded
-            .whereType<Map<String, dynamic>>()
-            .map((m) => TabPersistenceRecord.fromJson(m))
-            .where((t) => t.url.isNotEmpty && t.url != 'Welcome to Dab Browser' && t.url != 'dab.app/home')
-            .toList();
+      if (content == null || content.isEmpty) return const TabSessionSnapshot();
+
+      final decoded = jsonDecode(content);
+      final currentMs = (now ?? DateTime.now()).millisecondsSinceEpoch;
+      List<dynamic> rawTabs = const [];
+      String? activeUrl;
+
+      if (decoded is List<dynamic>) {
+        rawTabs = decoded;
+      } else if (decoded is Map<String, dynamic>) {
+        rawTabs = decoded['tabs'] as List<dynamic>? ?? const [];
+        activeUrl = decoded['activeTabUrl'] as String?;
       }
+
+      final parsed = rawTabs
+          .whereType<Map<String, dynamic>>()
+          .map((m) => TabPersistenceRecord.fromJson(m, fallbackTimestampMs: currentMs))
+          .where((t) => _isValidUrl(t.url))
+          .toList();
+
+      if (autoCloseAfterDays == null || autoCloseAfterDays <= 0) {
+        return TabSessionSnapshot(tabs: parsed, activeTabUrl: activeUrl);
+      }
+
+      final cutoffMs = currentMs - autoCloseAfterDays * Duration.millisecondsPerDay;
+      final kept = parsed.where((t) => t.lastAccessedAtMs >= cutoffMs).toList();
+      final validActiveUrl = activeUrl != null && kept.any((t) => t.url == activeUrl)
+          ? activeUrl
+          : (kept.isNotEmpty ? kept.last.url : null);
+
+      if (kept.length != parsed.length) {
+        await saveSession(kept, activeTabUrl: validActiveUrl);
+      }
+
+      return TabSessionSnapshot(tabs: kept, activeTabUrl: validActiveUrl);
     } catch (e) {
-      debugPrint('TabPersistenceService.loadSavedTabs error: $e');
+      debugPrint('TabPersistenceService.loadSession error: $e');
+      return const TabSessionSnapshot();
     }
-    return [];
   }
 
-  Future<void> saveTabs(List<TabPersistenceRecord> tabs) async {
+  Future<List<TabPersistenceRecord>> loadSavedTabs() async {
+    final snapshot = await loadSession();
+    return snapshot.tabs;
+  }
+
+  Future<void> saveSession(List<TabPersistenceRecord> tabs, {String? activeTabUrl}) async {
     try {
-      final valid = tabs.where((t) => t.url.isNotEmpty && t.url != 'Welcome to Dab Browser' && t.url != 'dab.app/home').toList();
-      final data = jsonEncode(valid.map((t) => t.toJson()).toList());
-      await StoragePersistenceHelper.writeData(_fileName, data);
+      final valid = tabs.where((t) => _isValidUrl(t.url)).toList();
+      final payload = {
+        'activeTabUrl': activeTabUrl,
+        'tabs': valid.map((t) => t.toJson()).toList(),
+      };
+      await StoragePersistenceHelper.writeData(_fileName, jsonEncode(payload));
     } catch (e) {
-      debugPrint('TabPersistenceService.saveTabs error: $e');
+      debugPrint('TabPersistenceService.saveSession error: $e');
     }
   }
-}
 
+  Future<void> saveTabs(List<TabPersistenceRecord> tabs) => saveSession(tabs);
+}

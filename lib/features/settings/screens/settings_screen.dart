@@ -6,6 +6,7 @@ import '../../browser/widgets/browser_toast.dart';
 import '../models/settings_search_entry.dart';
 import '../services/appearance_settings_service.dart';
 import '../services/browser_behavior_settings_service.dart';
+import '../services/tab_settings_service.dart';
 import '../widgets/settings_app_bar.dart';
 import '../widgets/settings_group_card.dart';
 
@@ -82,6 +83,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   Widget build(BuildContext context) {
     final appearanceService = AppearanceSettingsService.instance;
     final behaviorService = BrowserBehaviorSettingsService.instance;
+    final tabSettingsService = TabSettingsService.instance;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final scaffoldBg = isDark ? const Color(0xFF0C0E14) : const Color(0xFFF8FAFC);
     const headerColor = Color(0xFF64748B);
@@ -101,10 +103,17 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         }),
       ),
       body: ListenableBuilder(
-        listenable: Listenable.merge([appearanceService, behaviorService]),
+        listenable: Listenable.merge([appearanceService, behaviorService, tabSettingsService]),
         builder: (context, _) {
           if (_isSearching && _searchQuery.trim().isNotEmpty) {
-            return _buildSearchResults(context, appearanceService, behaviorService, isDark, headerColor);
+            return _buildSearchResults(
+              context,
+              appearanceService,
+              behaviorService,
+              tabSettingsService,
+              isDark,
+              headerColor,
+            );
           }
           return ListView(
             padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 32.0),
@@ -116,9 +125,16 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   SettingsRowItem(
                     icon: PhosphorIcons.house,
                     title: 'Homepage',
-                    subtitle: 'Choose the page that opens on every new tab',
+                    subtitle: 'Choose your startup page and homepage content',
                     trailing: _buildChevron(isDark),
                     onTap: () => context.push('/settings/homepage'),
+                  ),
+                  SettingsRowItem(
+                    icon: PhosphorIcons.tabs,
+                    title: 'Tabs',
+                    subtitle: 'Auto-close inactive tabs (${tabSettingsService.settings.autoClosePeriod.label})',
+                    trailing: _buildChevron(isDark),
+                    onTap: () => context.push('/settings/tabs'),
                   ),
                   SettingsRowItem(
                     icon: PhosphorIcons.magnifyingGlass,
@@ -302,19 +318,31 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     BuildContext context,
     AppearanceSettingsService appearanceService,
     BrowserBehaviorSettingsService behaviorService,
+    TabSettingsService tabSettingsService,
     bool isDark,
     Color headerColor,
   ) {
     final entries = <SettingsSearchEntry>[
       SettingsSearchEntry(
         section: 'Browsing',
-        keywords: const ['startup', 'new tab', 'url', 'top sites', 'bookmarks bar', 'saved pages'],
+        keywords: const ['startup', 'continue', 'google', 'youtube', 'url', 'top sites', 'bookmarks bar'],
         row: SettingsRowItem(
           icon: PhosphorIcons.house,
           title: 'Homepage',
-          subtitle: 'Choose the page that opens on every new tab',
+          subtitle: 'Choose your startup page and homepage content',
           trailing: _buildChevron(isDark),
           onTap: () => context.push('/settings/homepage'),
+        ),
+      ),
+      SettingsSearchEntry(
+        section: 'Browsing',
+        keywords: const ['tabs', 'auto-close', 'inactive tabs', 'cleanup', 'expire'],
+        row: SettingsRowItem(
+          icon: PhosphorIcons.tabs,
+          title: 'Tabs',
+          subtitle: 'Auto-close inactive tabs (${tabSettingsService.settings.autoClosePeriod.label})',
+          trailing: _buildChevron(isDark),
+          onTap: () => context.push('/settings/tabs'),
         ),
       ),
       SettingsSearchEntry(

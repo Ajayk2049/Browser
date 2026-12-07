@@ -13,6 +13,7 @@ import 'search_suggestions_overlay.dart';
 /// Complies with rules.md §13, §25.1, §25.2, §25.7, and §29.2 (< 250 lines).
 class BrowserAddressBar extends StatefulWidget {
   final TextEditingController controller;
+  final FocusNode? focusNode;
   final ValueChanged<String> onSubmitted;
   final bool isBookmarked;
   final VoidCallback? onToggleBookmark;
@@ -28,6 +29,7 @@ class BrowserAddressBar extends StatefulWidget {
   const BrowserAddressBar({
     super.key,
     required this.controller,
+    this.focusNode,
     required this.onSubmitted,
     this.isBookmarked = false,
     this.onToggleBookmark,
@@ -46,7 +48,8 @@ class BrowserAddressBar extends StatefulWidget {
 }
 
 class _BrowserAddressBarState extends State<BrowserAddressBar> {
-  final FocusNode _focusNode = FocusNode();
+  FocusNode? _ownedFocusNode;
+  FocusNode get _focusNode => widget.focusNode ?? (_ownedFocusNode ??= FocusNode());
   final LayerLink _layerLink = LayerLink();
   final Object _tapRegionGroupId = Object();
   OverlayEntry? _overlayEntry;
@@ -65,12 +68,22 @@ class _BrowserAddressBarState extends State<BrowserAddressBar> {
   }
 
   @override
+  void didUpdateWidget(covariant BrowserAddressBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusNode != widget.focusNode) {
+      final oldNode = oldWidget.focusNode ?? _ownedFocusNode;
+      oldNode?.removeListener(_onFocusChange);
+      _focusNode.addListener(_onFocusChange);
+    }
+  }
+
+  @override
   void dispose() {
     _debounceTimer?.cancel();
     _removeOverlay();
     _focusNode.removeListener(_onFocusChange);
     widget.controller.removeListener(_onTextChanged);
-    _focusNode.dispose();
+    _ownedFocusNode?.dispose();
     super.dispose();
   }
 

@@ -38,23 +38,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     super.dispose();
   }
 
-  void _goToPage(int page) {
-    _pageController.animateToPage(
-      page,
-      duration: const Duration(milliseconds: 280),
-      curve: Curves.easeInOut,
-    );
-  }
-
   void _nextPage() {
     _pageController.nextPage(
-      duration: const Duration(milliseconds: 280),
-      curve: Curves.easeInOut,
-    );
-  }
-
-  void _previousPage() {
-    _pageController.previousPage(
       duration: const Duration(milliseconds: 280),
       curve: Curves.easeInOut,
     );
@@ -129,8 +114,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             AdBlockingStepView(
               isDark: isDark,
               isInstalling: _isInstallingUBlock,
-              onBack: _previousPage,
-              onSkip: _handleSkipAdBlocking,
               onEnable: _handleEnableAdBlocking,
               onNotNow: _handleSkipAdBlocking,
             ),
@@ -138,8 +121,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               isDark: isDark,
               selectedEngine: _selectedEngine,
               onSelectEngine: _handleSelectEngine,
-              onBack: _previousPage,
-              onSkip: () => _goToPage(3),
               onContinue: _handleSearchContinue,
             ),
             FinishSetupStepView(

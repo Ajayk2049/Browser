@@ -6,7 +6,9 @@ import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../settings/services/browser_behavior_settings_service.dart';
 import '../../settings/services/homepage_settings_service.dart';
 import '../../settings/services/search_engine_settings_service.dart';
+import '../../settings/services/tab_settings_service.dart';
 import '../../settings/services/web_extension_service.dart';
+import '../models/app_link_prompt_request.dart';
 import '../models/browser_context_element.dart';
 import '../models/browser_tab.dart';
 import '../models/search_engine.dart';
@@ -17,6 +19,7 @@ import '../services/tab_persistence_service.dart';
 import '../services/youtube_grabber_service.dart';
 import '../utils/platform_view_rendering.dart';
 import '../utils/url_helper.dart';
+import '../widgets/app_link_prompt_sheet.dart';
 import '../widgets/browser_address_bar.dart';
 import '../widgets/browser_bottom_bar.dart';
 import '../widgets/browser_context_menu_sheet.dart';
@@ -47,6 +50,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   static const double _bottomBarHeight = 65.0;
 
   late final TextEditingController _urlController;
+  late final FocusNode _urlFocusNode;
   late final AnimationController _chromeController;
   late final Animation<double> _chromeAnimation;
   final List<BrowserTabSession> _normalTabs = [], _privateTabs = [];
@@ -82,6 +86,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _urlController = TextEditingController(text: '');
+    _urlFocusNode = FocusNode();
     _chromeController = AnimationController(
       vsync: this,
       value: 1.0,
@@ -122,22 +127,70 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   }
 
   Future<void> _initAndRestoreSession() async {
-    final savedTabs = await TabPersistenceService.instance.loadSavedTabs();
+    await Future.wait([
+      HomepageSettingsService.instance.init(),
+      TabSettingsService.instance.init(),
+    ]);
+    final autoCloseDays = TabSettingsService.instance.settings.autoClosePeriod.days;
+    final snapshot = await TabPersistenceService.instance.loadSession(
+      autoCloseAfterDays: autoCloseDays,
+    );
     if (!mounted) return;
     setState(() {
-      for (final rec in savedTabs) {
-        _normalTabs.add(BrowserTabSession(id: 'tab-${_tabSequence++}', controller: GeckoBrowserController(), url: rec.url)..title = rec.title);
+      final hasExternalOrUserTab = _normalTabs.any((t) => !t.isHome);
+      final restoredTabs = <BrowserTabSession>[];
+      for (final rec in snapshot.tabs) {
+        final tab = BrowserTabSession(
+          id: 'tab-${_tabSequence++}',
+          controller: GeckoBrowserController(),
+          url: rec.url,
+          lastAccessedAtMs: rec.lastAccessedAtMs,
+        )..title = rec.title;
+        _normalTabs.add(tab);
+        restoredTabs.add(tab);
       }
-      final hs = HomepageSettingsService.instance.settings;
-      if (hs.customHomepageUrl.isNotEmpty && hs.openOnStartup) {
-        _activeTab.url = hs.customHomepageUrl; _urlController.text = hs.customHomepageUrl;
-        _activeTab.controller.loadUrl(hs.customHomepageUrl);
+
+      if (!hasExternalOrUserTab) {
+        final hs = HomepageSettingsService.instance.settings;
+        if (hs.startupMode == StartupMode.continueLast && restoredTabs.isNotEmpty) {
+          final target = snapshot.activeTabUrl != null
+              ? restoredTabs.firstWhere(
+                  (t) => t.url == snapshot.activeTabUrl,
+                  orElse: () => restoredTabs.last,
+                )
+              : restoredTabs.last;
+          // Drop the initial blank placeholder home tab so restored tabs remain the session.
+          _normalTabs.removeWhere((t) => t.isHome && t.id == _activeTabId);
+          target.lastAccessedAtMs = DateTime.now().millisecondsSinceEpoch;
+          _activeTabId = target.id;
+          _urlController.text = target.url;
+        } else {
+          final startupUrl = hs.resolvedStartupUrl;
+          if (startupUrl != null && startupUrl.isNotEmpty) {
+            _activeTab
+              ..url = startupUrl
+              ..lastAccessedAtMs = DateTime.now().millisecondsSinceEpoch;
+            _urlController.text = startupUrl;
+          }
+        }
       }
       _activeTab.isLoaded = true;
     });
   }
 
-  void _persistTabs() => TabPersistenceService.instance.saveTabs([for (final t in _normalTabs) if (!t.isHome) TabPersistenceRecord(id: t.id, url: t.url, title: t.title)]);
+  void _persistTabs() => TabPersistenceService.instance.saveSession(
+        [
+          for (final t in _normalTabs)
+            if (!t.isHome)
+              TabPersistenceRecord(
+                id: t.id,
+                url: t.url,
+                title: t.title,
+                lastAccessedAtMs: t.lastAccessedAtMs,
+              ),
+        ],
+        activeTabUrl: _isPrivateMode || _activeTab.isHome ? null : _activeTab.url,
+      );
   void _notifyPrivateCount() => _channel.invokeMethod('updatePrivateNotification', {'count': _privateTabs.length});
 
   @override
@@ -154,6 +207,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     BookmarksService.instance.removeListener(_syncData); QuickLinksService.instance.removeListener(_syncData);
     SearchEngineSettingsService.instance.removeListener(_syncData);
     _chromeController.dispose();
+    _urlFocusNode.dispose();
     _urlController.dispose(); super.dispose();
   }
 
@@ -377,7 +431,16 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     if (Uri.tryParse(resolvedUrl) == null) return;
     _activeTab.controller.loadUrl(resolvedUrl);
     _lastCheckedVideoId = null;
-    setState(() { _activeTab..isLoaded = true..error = null..pageError = null..url = resolvedUrl; _urlController.text = resolvedUrl; _detectedMedia.clear(); });
+    setState(() {
+      _activeTab
+        ..isLoaded = true
+        ..error = null
+        ..pageError = null
+        ..url = resolvedUrl
+        ..lastAccessedAtMs = DateTime.now().millisecondsSinceEpoch;
+      _urlController.text = resolvedUrl;
+      _detectedMedia.clear();
+    });
     _setChromeVisible(true);
     if (!_isPrivateMode) _persistTabs();
   }
@@ -400,13 +463,17 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     _lastCheckedVideoId = null;
     setState(() {
       if (isPrivate != null) _isPrivateMode = isPrivate;
-      _activeTabId = id; _activeTab.isLoaded = true;
+      _activeTabId = id;
+      _activeTab
+        ..isLoaded = true
+        ..lastAccessedAtMs = DateTime.now().millisecondsSinceEpoch;
       _urlController.text = _activeTab.isHome ? '' : _activeTab.url;
       _detectedMedia..clear()..addAll(_activeTab.isHome ? const [] : MediaSnifferService.instance.buildGenericItemsForPage(_activeTab.url, pageTitle: _activeTab.title));
     });
     if (oldTab.id != _activeTab.id) {
       if (!oldTab.isHome) oldTab.controller.setActive(false);
       if (!_activeTab.isHome) _activeTab.controller.setActive(true);
+      if (!_isPrivateMode) _persistTabs();
     }
     _setChromeVisible(true);
   }
@@ -424,6 +491,9 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     });
     if (oldTab.id != _activeTab.id && !oldTab.isHome) oldTab.controller.setActive(false);
     _setChromeVisible(true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _urlFocusNode.requestFocus();
+    });
   }
 
   void _openInNewTab(String url, {bool? isPrivate, bool isDesktopMode = false}) {
@@ -485,6 +555,17 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
         BrowserShortcutHelper.sharePage(element.srcUri, element.displayTitle);
         break;
     }
+  }
+
+  Future<AppLinkPromptDecision?> _showAppLinkPrompt(AppLinkPromptRequest request) async {
+    if (!mounted) return null;
+    final decision = await AppLinkPromptSheet.show(context, request: request);
+    if (decision != null && decision.makeDefault) {
+      await BrowserBehaviorSettingsService.instance.setAppLinksMode(
+        decision.openInApp ? AppLinksMode.always : AppLinksMode.browser,
+      );
+    }
+    return decision ?? const AppLinkPromptDecision(openInApp: false, makeDefault: false);
   }
 
   void _showToast(String message, {IconData? icon}) {
@@ -881,7 +962,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             BrowserAddressBar(
-                              controller: _urlController, onSubmitted: _handleSubmit, isBookmarked: !_activeTab.isHome && isCurrentBookmarked,
+                              controller: _urlController, focusNode: _urlFocusNode, onSubmitted: _handleSubmit, isBookmarked: !_activeTab.isHome && isCurrentBookmarked,
                               onToggleBookmark: _activeTab.isHome ? null : _toggleBookmark, onOpenPageInfo: _openPageSecurity,
                               onReload: () { if (!_activeTab.isHome) { setState(() => _activeTab.pageError = null); _activeTab.controller.reload(); } }, isLoading: _activeTab.isLoading,
                               selectedEngine: _selectedEngine, onEngineChanged: (e) => SearchEngineSettingsService.instance.updateSettings((c) => c.copyWith(defaultEngine: e)),
@@ -1041,6 +1122,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
           },
           onFullScreen: _setFullScreen,
           onChromeVisibilityChanged: _setChromeVisible,
+          onAppLinkPrompt: _showAppLinkPrompt,
           onSync: () {
             if (_activeTab.pageError != null) _setChromeVisible(true);
             setState(() {});

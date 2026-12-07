@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import '../../settings/services/appearance_settings_service.dart';
+import '../models/app_link_prompt_request.dart';
 import '../models/browser_context_element.dart';
 import '../utils/platform_view_rendering.dart';
 
@@ -118,6 +119,7 @@ class GeckoBrowserView extends StatefulWidget {
   final ValueChanged<bool>? onFullScreen;
   final ValueChanged<bool>? onChromeVisibilityChanged;
   final void Function(String host, String permission)? onSitePermissionGranted;
+  final Future<AppLinkPromptDecision?> Function(AppLinkPromptRequest request)? onAppLinkPrompt;
 
   const GeckoBrowserView({
     super.key,
@@ -142,6 +144,7 @@ class GeckoBrowserView extends StatefulWidget {
     this.onFullScreen,
     this.onChromeVisibilityChanged,
     this.onSitePermissionGranted,
+    this.onAppLinkPrompt,
   });
 
   @override
@@ -246,6 +249,11 @@ class _GeckoBrowserViewState extends State<GeckoBrowserView> {
           widget.onSitePermissionGranted?.call(host, perm);
         }
         break;
+      case 'onAppLinkPrompt':
+        final handler = widget.onAppLinkPrompt;
+        if (handler == null) return null;
+        final decision = await handler(AppLinkPromptRequest.fromMap(args));
+        return decision?.toMap();
     }
   }
 

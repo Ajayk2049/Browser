@@ -1,22 +1,26 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../browser/models/search_engine.dart';
 import '../services/search_engine_settings_service.dart';
 import '../widgets/settings_app_bar.dart';
 import '../widgets/settings_group_card.dart';
+import 'manage_search_engines_screen.dart';
 
 /// Search Engine Settings Screen matching Figma frames 1093 (Light) & 507 (Dark).
 /// Complies with rules.md §13, §29.2 (< 300 lines).
 class SearchEngineSettingsScreen extends StatelessWidget {
   const SearchEngineSettingsScreen({super.key});
 
-  static const _engineMeta = [
-    (SearchEngine.google, 'G', 'google.com'),
-    (SearchEngine.duckDuckGo, 'D', 'duckduckgo.com'),
-    (SearchEngine.bing, 'B', 'bing.com'),
-    (SearchEngine.brave, '▲', 'search.brave.com'),
-    (SearchEngine.startpage, 'S', 'startpage.com'),
-  ];
+  void _openManageEngines(BuildContext context) {
+    if (GoRouter.maybeOf(context) != null) {
+      context.push('/settings/search-engine/manage');
+    } else {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const ManageSearchEnginesScreen()),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -42,14 +46,14 @@ class SearchEngineSettingsScreen extends StatelessWidget {
               _buildSectionHeader('SEARCH ENGINE', headerColor),
               SettingsGroupCard(
                 items: [
-                  for (final meta in _engineMeta)
+                  for (final engine in s.orderedActiveEngines)
                     SettingsRowItem(
-                      customLeading: _buildEngineIconBox(meta.$2, isDark),
-                      title: meta.$1.displayName,
-                      subtitle: meta.$3,
-                      trailing: _buildRadio(s.defaultEngine == meta.$1, isDark),
+                      customLeading: _buildEngineIconBox(engine.badgeGlyph, isDark),
+                      title: engine.displayName,
+                      subtitle: engine.domainSubtitle,
+                      trailing: _buildRadio(s.defaultEngine == engine, isDark),
                       onTap: () => SearchEngineSettingsService.instance.updateSettings(
-                        (cur) => cur.copyWith(defaultEngine: meta.$1),
+                        (cur) => cur.copyWith(defaultEngine: engine),
                       ),
                     ),
                   if (s.customEngineName.isNotEmpty)
@@ -97,7 +101,7 @@ class SearchEngineSettingsScreen extends StatelessWidget {
                     title: 'Manage search engines',
                     subtitle: 'Reorder or remove engines',
                     trailing: _buildChevron(isDark),
-                    onTap: () => _manageEnginesDialog(context, s),
+                    onTap: () => _openManageEngines(context),
                   ),
                   SettingsRowItem(
                     icon: PhosphorIcons.plus,
@@ -245,44 +249,6 @@ class SearchEngineSettingsScreen extends StatelessWidget {
             child: const Text('Save & Select'),
           ),
         ],
-      ),
-    );
-  }
-
-  void _manageEnginesDialog(BuildContext context, SearchEngineSettingsModel s) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Manage Search Engines'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Built-in engines: 5 active'),
-            if (s.customEngineName.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(child: Text('Custom: ${s.customEngineName}')),
-                  IconButton(
-                    icon: const Icon(PhosphorIcons.trash, size: 18),
-                    onPressed: () {
-                      SearchEngineSettingsService.instance.updateSettings(
-                        (cur) => cur.copyWith(
-                          customEngineName: '',
-                          customEngineUrl: '',
-                          defaultEngine: cur.defaultEngine == SearchEngine.custom ? SearchEngine.google : cur.defaultEngine,
-                        ),
-                      );
-                      Navigator.of(ctx).pop();
-                    },
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ),
-        actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close'))],
       ),
     );
   }

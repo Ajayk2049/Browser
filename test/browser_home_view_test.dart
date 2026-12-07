@@ -38,9 +38,10 @@ void main() {
       expect(find.text('Figma'), findsNothing);
       expect(find.text('Add'), findsOneWidget);
 
-      // Verify Section headers
+      // Verify Section headers and updated bookmark empty state (Saved Pages removed)
       expect(find.text('Bookmarks'), findsOneWidget);
-      expect(find.text('Saved Pages'), findsOneWidget);
+      expect(find.text('No bookmarks yet. Tap the star icon to bookmark pages.'), findsOneWidget);
+      expect(find.text('Saved Pages'), findsNothing);
 
       // Test tapping a quick link
       await tester.tap(find.text('Google'));

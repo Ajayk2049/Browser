@@ -25,6 +25,40 @@ enum SearchEngine {
     }
   }
 
+  String get badgeGlyph {
+    switch (this) {
+      case SearchEngine.google:
+        return 'G';
+      case SearchEngine.duckDuckGo:
+        return 'D';
+      case SearchEngine.bing:
+        return 'B';
+      case SearchEngine.brave:
+        return '▲';
+      case SearchEngine.startpage:
+        return 'S';
+      case SearchEngine.custom:
+        return '+';
+    }
+  }
+
+  String get domainSubtitle {
+    switch (this) {
+      case SearchEngine.google:
+        return 'google.com';
+      case SearchEngine.duckDuckGo:
+        return 'duckduckgo.com';
+      case SearchEngine.bing:
+        return 'bing.com';
+      case SearchEngine.brave:
+        return 'search.brave.com';
+      case SearchEngine.startpage:
+        return 'startpage.com';
+      case SearchEngine.custom:
+        return 'Custom search engine';
+    }
+  }
+
   String get homeUrl {
     switch (this) {
       case SearchEngine.duckDuckGo:

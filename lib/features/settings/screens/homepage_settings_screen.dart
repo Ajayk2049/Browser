@@ -1,13 +1,25 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../services/homepage_settings_service.dart';
 import '../widgets/settings_app_bar.dart';
 import '../widgets/settings_group_card.dart';
+import 'startup_settings_screen.dart';
 
 /// Full-screen Homepage Settings matching Figma frames 818 (Light) / 425 (Dark).
 /// Complies with rules.md §13, §29.2 (< 300 lines).
 class HomepageSettingsScreen extends StatelessWidget {
   const HomepageSettingsScreen({super.key});
+
+  void _openStartupScreen(BuildContext context) {
+    if (GoRouter.maybeOf(context) != null) {
+      context.push('/settings/homepage/startup');
+    } else {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const StartupSettingsScreen()),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -26,6 +38,9 @@ class HomepageSettingsScreen extends StatelessWidget {
         listenable: HomepageSettingsService.instance,
         builder: (context, _) {
           final s = HomepageSettingsService.instance.settings;
+          final startupSubtitle = s.startupMode == StartupMode.custom && s.customHomepageUrl.isNotEmpty
+              ? s.customHomepageUrl
+              : s.startupMode.label;
 
           return ListView(
             padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 32.0),
@@ -36,32 +51,10 @@ class HomepageSettingsScreen extends StatelessWidget {
                 items: [
                   SettingsRowItem(
                     icon: PhosphorIcons.house,
-                    title: 'Open homepage on startup',
-                    subtitle: 'Always start on your homepage',
-                    trailing: _buildSwitch(s.openOnStartup, isDark, (val) {
-                      HomepageSettingsService.instance.updateSettings((cur) => cur.copyWith(openOnStartup: val));
-                    }),
-                    onTap: () {
-                      HomepageSettingsService.instance.updateSettings((cur) => cur.copyWith(openOnStartup: !cur.openOnStartup));
-                    },
-                  ),
-                  SettingsRowItem(
-                    icon: PhosphorIcons.browsers,
-                    title: 'New tab opens homepage',
-                    subtitle: 'Skip the blank new tab page',
-                    trailing: _buildSwitch(s.newTabOpensHomepage, isDark, (val) {
-                      HomepageSettingsService.instance.updateSettings((cur) => cur.copyWith(newTabOpensHomepage: val));
-                    }),
-                    onTap: () {
-                      HomepageSettingsService.instance.updateSettings((cur) => cur.copyWith(newTabOpensHomepage: !cur.newTabOpensHomepage));
-                    },
-                  ),
-                  SettingsRowItem(
-                    icon: PhosphorIcons.arrowUpRight,
-                    title: 'Custom homepage address',
-                    subtitle: s.customHomepageUrl.isNotEmpty ? s.customHomepageUrl : 'Set a specific URL or page',
+                    title: 'On startup',
+                    subtitle: startupSubtitle,
                     trailing: _buildChevron(isDark),
-                    onTap: () => _editCustomUrlDialog(context, s.customHomepageUrl),
+                    onTap: () => _openStartupScreen(context),
                   ),
                 ],
               ),
@@ -91,17 +84,6 @@ class HomepageSettingsScreen extends StatelessWidget {
                     }),
                     onTap: () {
                       HomepageSettingsService.instance.updateSettings((cur) => cur.copyWith(showBookmarksBar: !cur.showBookmarksBar));
-                    },
-                  ),
-                  SettingsRowItem(
-                    icon: PhosphorIcons.floppyDiskBack,
-                    title: 'Show saved pages',
-                    subtitle: 'Show saved pages on homepage',
-                    trailing: _buildSwitch(s.showSavedPages, isDark, (val) {
-                      HomepageSettingsService.instance.updateSettings((cur) => cur.copyWith(showSavedPages: val));
-                    }),
-                    onTap: () {
-                      HomepageSettingsService.instance.updateSettings((cur) => cur.copyWith(showSavedPages: !cur.showSavedPages));
                     },
                   ),
                 ],
@@ -151,33 +133,4 @@ class HomepageSettingsScreen extends StatelessWidget {
       ),
     );
   }
-
-  void _editCustomUrlDialog(BuildContext context, String currentUrl) {
-    final controller = TextEditingController(text: currentUrl);
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Custom Homepage URL'),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(
-            hintText: 'https://example.com (leave empty for default)',
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () {
-              HomepageSettingsService.instance.updateSettings(
-                (cur) => cur.copyWith(customHomepageUrl: controller.text.trim()),
-              );
-              Navigator.of(ctx).pop();
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-  }
 }
-

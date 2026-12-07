@@ -126,8 +126,6 @@ class GeckoPlatformView(
     private var runtime: GeckoRuntime? = null
     private var currentTitle: String = ""
     private var currentPageUrl: String = ""
-    private var lastDirectLoadUrl: String = ""
-    private var lastDirectLoadAtMs: Long = 0L
     /// Tab selection state (true while this tab is the visible tab in the browser).
     private var isTabActive: Boolean = creationParams?.get("isActive") as? Boolean ?: true
     /// App visibility state, independent from tab selection.
@@ -457,6 +455,33 @@ class GeckoPlatformView(
         }
     }
 
+    private fun requestAppLinkPrompt(
+        payload: Map<String, Any?>,
+        onDecision: (Boolean) -> Unit,
+        attempt: Int = 0
+    ) {
+        geckoView.post {
+            channel.invokeMethod("onAppLinkPrompt", payload, object : MethodChannel.Result {
+                override fun success(result: Any?) {
+                    val map = result as? Map<*, *>
+                    onDecision(map?.get("openInApp") as? Boolean ?: false)
+                }
+
+                override fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {
+                    onDecision(false)
+                }
+
+                override fun notImplemented() {
+                    if (attempt < 3) {
+                        geckoView.postDelayed({ requestAppLinkPrompt(payload, onDecision, attempt + 1) }, 120L)
+                    } else {
+                        onDecision(false)
+                    }
+                }
+            })
+        }
+    }
+
     private tailrec fun Context.findActivity(): Activity? = when (this) {
         is Activity -> this
         is ContextWrapper -> baseContext.findActivity()
@@ -546,13 +571,12 @@ class GeckoPlatformView(
                     invokeFlutter("onDownloadPrompt", mapOf("url" to uri))
                     return GeckoResult.fromValue(AllowOrDeny.DENY)
                 }
-                val isDirect = uri == lastDirectLoadUrl &&
-                    (android.os.SystemClock.uptimeMillis() - lastDirectLoadAtMs) < 3000L
+                val originUrl = request.triggerUri?.takeIf { it.isNotBlank() } ?: currentPageUrl
                 if (ExternalAppLinkHandler.handleExternalUrl(
                         geckoContext.findActivity(),
                         uri,
-                        currentPageUrl = currentPageUrl,
-                        isDirectLoad = isDirect
+                        currentPageUrl = originUrl,
+                        onPromptUi = { payload, onDecision -> requestAppLinkPrompt(payload, onDecision) }
                     ) { fallback ->
                         geckoView.post { session.loadUri(fallback) }
                     }
@@ -574,7 +598,8 @@ class GeckoPlatformView(
                 if (ExternalAppLinkHandler.handleExternalUrl(
                         geckoContext.findActivity(),
                         uri,
-                        currentPageUrl = currentPageUrl
+                        currentPageUrl = currentPageUrl,
+                        onPromptUi = { payload, onDecision -> requestAppLinkPrompt(payload, onDecision) }
                     ) { fallback ->
                         geckoView.post { session.loadUri(fallback) }
                     }
@@ -948,9 +973,6 @@ class GeckoPlatformView(
                     session.setActive(true)
                     session.setPriorityHint(GeckoSession.PRIORITY_HIGH)
                 }
-                currentPageUrl = url
-                lastDirectLoadUrl = url
-                lastDirectLoadAtMs = android.os.SystemClock.uptimeMillis()
                 session.loadUri(url)
                 result.success(true)
             }

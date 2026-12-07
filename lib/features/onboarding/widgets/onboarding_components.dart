@@ -6,94 +6,30 @@ import '../../../theme/tokens/app_radius.dart';
 /// Shared UI primitives for the 4-step Onboarding flow matching Browser_UI_mockup.fig.
 class OnboardingHeaderBar extends StatelessWidget {
   final String title;
-  final VoidCallback? onBack;
-  final VoidCallback? onSkip;
   final bool isDark;
 
   const OnboardingHeaderBar({
     super.key,
     this.title = '',
-    this.onBack,
-    this.onSkip,
     required this.isDark,
   });
 
   @override
   Widget build(BuildContext context) {
-    final bg = isDark ? const Color(0xFF131620) : Colors.white;
-    final border = isDark ? const Color(0xFF1E2230) : const Color(0xFFE2E8F0);
-    final pillBg = isDark ? const Color(0xFF1A2130) : const Color(0xFFF1F5F9);
-    final pillBorder = isDark ? const Color(0xFF272E3F) : const Color(0xFFCBD5E1);
     final fg = isDark ? Colors.white : const Color(0xFF0F172A);
-    final muted = isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569);
 
-    return Container(
-      height: 58,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      decoration: BoxDecoration(
-        color: bg,
-        border: Border(bottom: BorderSide(color: border, width: 1)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 56,
-            alignment: Alignment.centerLeft,
-            child: onBack != null
-                ? InkWell(
-                    onTap: onBack,
-                    borderRadius: BorderRadius.circular(18),
-                    child: Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: pillBg,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: pillBorder),
-                      ),
-                      child: Icon(PhosphorIcons.caretLeft, size: 16, color: fg),
-                    ),
-                  )
-                : null,
+    return SizedBox(
+      height: 52,
+      child: Center(
+        child: Text(
+          title,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            color: fg,
           ),
-          Expanded(
-            child: Text(
-              title,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: fg,
-              ),
-            ),
-          ),
-          Container(
-            width: 56,
-            alignment: Alignment.centerRight,
-            child: onSkip != null
-                ? InkWell(
-                    onTap: onSkip,
-                    borderRadius: BorderRadius.circular(16),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: pillBg,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: pillBorder),
-                      ),
-                      child: Text(
-                        'Skip',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: muted,
-                        ),
-                      ),
-                    ),
-                  )
-                : null,
-          ),
-        ],
+        ),
       ),
     );
   }

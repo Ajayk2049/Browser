@@ -13,6 +13,7 @@ import 'features/settings/services/appearance_settings_service.dart';
 import 'features/settings/services/browser_behavior_settings_service.dart';
 import 'features/settings/services/homepage_settings_service.dart';
 import 'features/settings/services/search_engine_settings_service.dart';
+import 'features/settings/services/tab_settings_service.dart';
 import 'features/settings/services/web_extension_service.dart';
 
 void main() async {
@@ -41,6 +42,7 @@ void main() async {
       HistoryService.instance.init(),
       HomepageSettingsService.instance.init(),
       SearchEngineSettingsService.instance.init(),
+      TabSettingsService.instance.init(),
       AppearanceSettingsService.instance.init(),
       BrowserBehaviorSettingsService.instance.init(),
       SitePermissionsService.instance.init(),

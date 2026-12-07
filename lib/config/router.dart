@@ -8,7 +8,10 @@ import '../features/onboarding/services/onboarding_service.dart';
 import '../features/settings/screens/clear_browsing_data_screen.dart';
 import '../features/settings/screens/extensions_screen.dart';
 import '../features/settings/screens/homepage_settings_screen.dart';
+import '../features/settings/screens/manage_search_engines_screen.dart';
 import '../features/settings/screens/search_engine_settings_screen.dart';
+import '../features/settings/screens/startup_settings_screen.dart';
+import '../features/settings/screens/tabs_settings_screen.dart';
 import '../features/settings/screens/text_size_settings_screen.dart';
 import '../features/settings/screens/theme_settings_screen.dart';
 import '../features/settings/settings.dart';
@@ -67,9 +70,24 @@ final appRouter = GoRouter(
       builder: (context, state) => const HomepageSettingsScreen(),
     ),
     GoRoute(
+      path: '/settings/homepage/startup',
+      name: 'startup_settings',
+      builder: (context, state) => const StartupSettingsScreen(),
+    ),
+    GoRoute(
+      path: '/settings/tabs',
+      name: 'tabs_settings',
+      builder: (context, state) => const TabsSettingsScreen(),
+    ),
+    GoRoute(
       path: '/settings/search-engine',
       name: 'search_engine_settings',
       builder: (context, state) => const SearchEngineSettingsScreen(),
+    ),
+    GoRoute(
+      path: '/settings/search-engine/manage',
+      name: 'manage_search_engines',
+      builder: (context, state) => const ManageSearchEnginesScreen(),
     ),
     GoRoute(
       path: '/settings/app-links',

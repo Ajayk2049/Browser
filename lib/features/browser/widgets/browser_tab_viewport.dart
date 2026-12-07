@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../models/app_link_prompt_request.dart';
 import '../models/browser_context_element.dart';
 import '../models/browser_page_error.dart';
 import '../models/browser_tab.dart';
@@ -22,6 +23,7 @@ class BrowserTabViewport extends StatelessWidget {
   final ValueChanged<String>? onSearchSelectedText;
   final ValueChanged<bool>? onFullScreen;
   final ValueChanged<bool>? onChromeVisibilityChanged;
+  final Future<AppLinkPromptDecision?> Function(AppLinkPromptRequest request)? onAppLinkPrompt;
   final VoidCallback onSync;
 
   const BrowserTabViewport({
@@ -36,6 +38,7 @@ class BrowserTabViewport extends StatelessWidget {
     this.onSearchSelectedText,
     this.onFullScreen,
     this.onChromeVisibilityChanged,
+    this.onAppLinkPrompt,
     required this.onSync,
   });
 
@@ -121,6 +124,7 @@ class BrowserTabViewport extends StatelessWidget {
         onChromeVisibilityChanged: (visible) {
           if (isActive) onChromeVisibilityChanged?.call(visible);
         },
+        onAppLinkPrompt: isActive ? onAppLinkPrompt : null,
         onSitePermissionGranted: (host, permission) {
           if (!tab.isPrivate) {
             SitePermissionsService.instance.setPermission(host, permission, true);

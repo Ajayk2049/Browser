@@ -45,13 +45,15 @@ class BrowserTabSession {
     required this.controller,
     required this.url,
     this.isPrivate = false,
-  });
+    int? lastAccessedAtMs,
+  }) : lastAccessedAtMs = lastAccessedAtMs ?? DateTime.now().millisecondsSinceEpoch;
 
   final String id;
   final GeckoBrowserController controller;
   final bool isPrivate;
   String url;
   String title = '';
+  int lastAccessedAtMs;
   bool isLoading = false;
   double progress = 0.0;
   String? error;

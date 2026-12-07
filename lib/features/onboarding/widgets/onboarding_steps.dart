@@ -22,90 +22,83 @@ class WelcomeStepView extends StatelessWidget {
     final iconBg = isDark ? const Color(0xFF1A2130) : const Color(0xFFF1F5F9);
     final iconBorder = isDark ? const Color(0xFF272E3F) : const Color(0xFFE2E8F0);
 
-    return Column(
-      children: [
-        OnboardingHeaderBar(isDark: isDark),
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) => SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: constraints.maxHeight - 32),
-                child: IntrinsicHeight(
-                  child: Column(
-                    children: [
-                      const Spacer(),
-                      DabAppLogoWidget(isDark: isDark),
-                      const SizedBox(height: 24),
-                      Text(
-                        'Dab Browser',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700, color: fg),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        'A faster, cleaner, more private way to browse the web.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 14, height: 1.45, color: muted),
-                      ),
-                      const SizedBox(height: 28),
-                      OnboardingSectionCard(
-                        isDark: isDark,
-                        children: [
-                          _featureRow(
-                            iconBg: iconBg,
-                            iconBorder: iconBorder,
-                            leading: UBlockShieldIcon(
-                              size: 20,
-                              shieldColor: fg,
-                              textColor: isDark ? const Color(0xFF1A2130) : Colors.white,
-                            ),
-                            label: 'uBlock Origin built-in',
-                            fg: fg,
-                          ),
-                          _featureRow(
-                            iconBg: iconBg,
-                            iconBorder: iconBorder,
-                            leading: TorrentSwirlIcon(size: 20, color: fg),
-                            label: 'Direct torrent downloads',
-                            fg: fg,
-                          ),
-                          _featureRow(
-                            iconBg: iconBg,
-                            iconBorder: iconBorder,
-                            leading: Container(
-                              width: 20,
-                              height: 16,
-                              decoration: BoxDecoration(
-                                color: fg,
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              alignment: Alignment.center,
-                              child: Icon(
-                                PhosphorIcons.playFill,
-                                size: 10,
-                                color: isDark ? const Color(0xFF1A2130) : Colors.white,
-                              ),
-                            ),
-                            label: 'YouTube downloader built-in',
-                            fg: fg,
-                          ),
-                        ],
-                      ),
-                      const Spacer(),
-                      const SizedBox(height: 20),
-                      OnboardingPageIndicator(count: 4, currentPage: 0, isDark: isDark),
-                      const SizedBox(height: 16),
-                      _primaryButton(label: 'Get started', isDark: isDark, onPressed: onGetStarted),
-                      const SizedBox(height: 8),
-                    ],
-                  ),
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: constraints.maxHeight - 32),
+          child: IntrinsicHeight(
+            child: Column(
+              children: [
+                const Spacer(),
+                DabAppLogoWidget(isDark: isDark),
+                const SizedBox(height: 24),
+                Text(
+                  'Dab Browser',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700, color: fg),
                 ),
-              ),
+                const SizedBox(height: 10),
+                Text(
+                  'A faster, cleaner, more private way to browse the web.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 14, height: 1.45, color: muted),
+                ),
+                const SizedBox(height: 28),
+                OnboardingSectionCard(
+                  isDark: isDark,
+                  children: [
+                    _featureRow(
+                      iconBg: iconBg,
+                      iconBorder: iconBorder,
+                      leading: UBlockShieldIcon(
+                        size: 20,
+                        shieldColor: fg,
+                        textColor: isDark ? const Color(0xFF1A2130) : Colors.white,
+                      ),
+                      label: 'uBlock Origin built-in',
+                      fg: fg,
+                    ),
+                    _featureRow(
+                      iconBg: iconBg,
+                      iconBorder: iconBorder,
+                      leading: TorrentSwirlIcon(size: 20, color: fg),
+                      label: 'Direct torrent downloads',
+                      fg: fg,
+                    ),
+                    _featureRow(
+                      iconBg: iconBg,
+                      iconBorder: iconBorder,
+                      leading: Container(
+                        width: 20,
+                        height: 16,
+                        decoration: BoxDecoration(
+                          color: fg,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(
+                          PhosphorIcons.playFill,
+                          size: 10,
+                          color: isDark ? const Color(0xFF1A2130) : Colors.white,
+                        ),
+                      ),
+                      label: 'YouTube downloader built-in',
+                      fg: fg,
+                    ),
+                  ],
+                ),
+                const Spacer(),
+                const SizedBox(height: 20),
+                OnboardingPageIndicator(count: 4, currentPage: 0, isDark: isDark),
+                const SizedBox(height: 16),
+                _primaryButton(label: 'Get started', isDark: isDark, onPressed: onGetStarted),
+                const SizedBox(height: 8),
+              ],
             ),
           ),
         ),
-      ],
+      ),
     );
   }
 
@@ -145,8 +138,6 @@ class WelcomeStepView extends StatelessWidget {
 class AdBlockingStepView extends StatelessWidget {
   final bool isDark;
   final bool isInstalling;
-  final VoidCallback onBack;
-  final VoidCallback onSkip;
   final VoidCallback onEnable;
   final VoidCallback onNotNow;
 
@@ -154,8 +145,6 @@ class AdBlockingStepView extends StatelessWidget {
     super.key,
     required this.isDark,
     required this.isInstalling,
-    required this.onBack,
-    required this.onSkip,
     required this.onEnable,
     required this.onNotNow,
   });
@@ -169,7 +158,7 @@ class AdBlockingStepView extends StatelessWidget {
 
     return Column(
       children: [
-        OnboardingHeaderBar(title: 'Ad blocking', onBack: onBack, onSkip: onSkip, isDark: isDark),
+        OnboardingHeaderBar(title: 'Ad blocking', isDark: isDark),
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) => SingleChildScrollView(
@@ -297,8 +286,6 @@ class SearchEngineStepView extends StatelessWidget {
   final bool isDark;
   final SearchEngine selectedEngine;
   final ValueChanged<SearchEngine> onSelectEngine;
-  final VoidCallback onBack;
-  final VoidCallback onSkip;
   final VoidCallback onContinue;
 
   const SearchEngineStepView({
@@ -306,8 +293,6 @@ class SearchEngineStepView extends StatelessWidget {
     required this.isDark,
     required this.selectedEngine,
     required this.onSelectEngine,
-    required this.onBack,
-    required this.onSkip,
     required this.onContinue,
   });
 
@@ -326,7 +311,7 @@ class SearchEngineStepView extends StatelessWidget {
 
     return Column(
       children: [
-        OnboardingHeaderBar(title: 'Search engine', onBack: onBack, onSkip: onSkip, isDark: isDark),
+        OnboardingHeaderBar(title: 'Search engine', isDark: isDark),
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) => SingleChildScrollView(

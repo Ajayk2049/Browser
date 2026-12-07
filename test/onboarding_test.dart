@@ -38,12 +38,14 @@ void main() {
       expect(find.text('uBlock Origin built-in'), findsOneWidget);
       expect(find.text('Direct torrent downloads'), findsOneWidget);
       expect(find.text('YouTube downloader built-in'), findsOneWidget);
+      expect(find.text('Skip'), findsNothing);
 
       await tester.tap(find.text('Get started'));
       await tester.pumpAndSettle();
 
       // Step 2: Ad blocking
       expect(find.text('STEP 2 OF 4'), findsOneWidget);
+      expect(find.text('Skip'), findsNothing);
       expect(find.text('Block ads & trackers'), findsOneWidget);
       await tester.ensureVisible(find.text('Not now'));
       await tester.tap(find.text('Not now'));
