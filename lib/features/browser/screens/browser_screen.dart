@@ -15,6 +15,7 @@ import '../services/media_sniffer_service.dart';
 import '../services/quick_links_service.dart';
 import '../services/tab_persistence_service.dart';
 import '../services/youtube_grabber_service.dart';
+import '../utils/platform_view_rendering.dart';
 import '../utils/url_helper.dart';
 import '../widgets/browser_address_bar.dart';
 import '../widgets/browser_bottom_bar.dart';
@@ -49,10 +50,19 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   late final AnimationController _chromeController;
   late final Animation<double> _chromeAnimation;
   final List<BrowserTabSession> _normalTabs = [], _privateTabs = [];
-  final List<RecentlyClosedTab> _recentlyClosedTabs = [];
   final List<DetectedMedia> _detectedMedia = [];
+  /// Reuse tab platform-view widgets while their structural inputs are
+  /// unchanged. Page progress/title/media events then cost one small chrome
+  /// rebuild instead of rebuilding every mounted GeckoView.
+  final Map<String, _CachedTabView> _tabViewCache = {};
+  Timer? _mediaSyncTimer;
   bool _isPrivateMode = false, _isFindInPageVisible = false, _isFullScreen = false, _isAppFullScreen = false;
-  bool _isChromeVisible = true, _isAddressBarFocused = false, _isInPipMode = false, _isTabsSheetOpen = false;
+  bool _isChromeVisible = true, _isAddressBarFocused = false, _isTabsSheetOpen = false;
+  bool _isMenuOpen = false;
+  bool _menuCardMounted = false;
+  bool _menuPaintWarmup = false;
+  Widget? _menuOverlayWidget;
+  String _menuOverlayKey = '';
   late String _activeTabId;
   String? _lastCheckedVideoId;
   String? _detectingVideoId;
@@ -93,11 +103,6 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       } else if (call.method == 'openExternalUrl') {
         final url = (call.arguments as String? ?? '').trim();
         if (url.isNotEmpty) _openInNewTab(url, isPrivate: false);
-      } else if (call.method == 'onPipModeChanged') {
-        final inPip = call.arguments as bool? ?? false;
-        if (mounted && _isInPipMode != inPip) {
-          setState(() => _isInPipMode = inPip);
-        }
       }
     });
     unawaited(_consumePendingExternalUrl());
@@ -138,6 +143,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _mediaSyncTimer?.cancel();
     _fullscreenSub?.cancel();
     if (_isFullScreen || _isAppFullScreen) {
       unawaited(_setSystemImmersive(false));
@@ -156,14 +162,21 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     // Leaving a fullscreen video alive in the background returns the user to a
     // black, chrome-less window with hidden system bars. Exit it while the
     // session is still around so the resume path can restore normal UI.
-    final keepFullscreen = _isInPipMode || BrowserBehaviorSettingsService.instance.backgroundPlayEnabled;
+    final keepFullscreen = BrowserBehaviorSettingsService.instance.backgroundPlayEnabled;
+    if ((state == AppLifecycleState.paused || state == AppLifecycleState.hidden) && _isMenuOpen) {
+      _closeMenu();
+    }
     if ((state == AppLifecycleState.paused || state == AppLifecycleState.hidden) && _isFullScreen && !keepFullscreen) {
       _activeTab.controller.exitFullScreen();
       if (mounted) _setFullScreen(false);
     } else if (state == AppLifecycleState.resumed && _isAppFullScreen) {
       // Re-apply the user-selected app fullscreen after Android restores the
-      // window from the background.
-      unawaited(_setSystemImmersive(true));
+      // window from the background. Wait for the first frame so the system-bar
+      // transition does not race the Flutter/Gecko surface recovery.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _isAppFullScreen) unawaited(_setSystemImmersive(true));
+      });
+      WidgetsBinding.instance.scheduleFrame();
     }
   }
 
@@ -191,10 +204,20 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       _isAddressBarFocused;
 
   void _setChromeVisible(bool visible) {
+    _ensureMenuCardMounted();
     final target = _shouldPinChrome ? true : visible;
     if (_isChromeVisible == target) return;
-    setState(() => _isChromeVisible = target);
-    _chromeController.animateTo(target ? 1.0 : 0.0);
+    // The bars are driven by _chromeController; avoid a full BrowserScreen
+    // rebuild on every scroll-driven chrome toggle.
+    _isChromeVisible = target;
+    // Classic HC synchronizes the whole Flutter surface with GeckoView on
+    // every animation frame. Snap the chrome there; the native page
+    // translation still animates smoothly. HCPP keeps the animation.
+    if (PlatformViewRendering.useHcpp) {
+      _chromeController.animateTo(target ? 1.0 : 0.0);
+    } else {
+      _chromeController.value = target ? 1.0 : 0.0;
+    }
     if (!_activeTab.isHome) {
       _activeTab.controller.setChromeVisible(target);
     }
@@ -264,7 +287,79 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     }
   }
 
-  void _syncData() { if (mounted) setState(() {}); }
+  void _syncData() {
+    // Only home content changed; keep live GeckoView widgets cached.
+    _tabViewCache.removeWhere((_, cached) => cached.isHome);
+    if (mounted) setState(() {});
+  }
+
+  /// Media sniffers can emit bursts (especially after resume). Coalesce them
+  /// into one rebuild instead of rebuilding the browser for every message.
+  void _scheduleMediaSync() {
+    if (!mounted) return;
+    _mediaSyncTimer?.cancel();
+    _mediaSyncTimer = Timer(const Duration(milliseconds: 50), () {
+      if (mounted) setState(() {});
+    });
+  }
+
+  void _openMenu() {
+    if (_isMenuOpen) return;
+    setState(() {
+      _isMenuOpen = true;
+      // Fallback: if the offstage warm-up did not run, mount now so the tap
+      // always shows the menu.
+      _menuCardMounted = true;
+    });
+  }
+
+  void _closeMenu() {
+    if (!_isMenuOpen) return;
+    setState(() => _isMenuOpen = false);
+  }
+
+  /// Mount the menu offstage as soon as a web tab is active so its first
+  /// layout/text pass happens during page setup, not on the user's first tap.
+  void _ensureMenuCardMounted() {
+    if (_menuCardMounted || _activeTab.isHome || !mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _menuCardMounted || _activeTab.isHome) return;
+      final warmPaint = !PlatformViewRendering.useHcpp;
+      setState(() {
+        _menuCardMounted = true;
+        _menuPaintWarmup = warmPaint;
+      });
+      if (warmPaint) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _menuPaintWarmup) {
+            setState(() => _menuPaintWarmup = false);
+          }
+        });
+      }
+    });
+  }
+
+  Widget _menuOverlay() {
+    final key = '${_activeTab.canGoForward}|$_isAppFullScreen|${_activeTab.isHome}|${_activeTab.isDesktopMode}';
+    if (_menuOverlayWidget == null || _menuOverlayKey != key) {
+      _menuOverlayKey = key;
+      _menuOverlayWidget = BrowserMenuOverlay(
+        canGoForward: _activeTab.canGoForward,
+        isAppFullScreen: _isAppFullScreen,
+        isHome: _activeTab.isHome,
+        isDesktopMode: _activeTab.isDesktopMode,
+        bottom: _bottomBarHeight + 8.0,
+        onDismiss: _closeMenu,
+        onSelected: (action) {
+          _closeMenu();
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _handleMenuAction(action);
+          });
+        },
+      );
+    }
+    return _menuOverlayWidget!;
+  }
 
   BrowserTabSession _createTab([String url = _homeUrl, bool isPrivate = false, bool isDesktopMode = false]) {
     final tab = BrowserTabSession(id: 'tab-${_tabSequence++}', controller: GeckoBrowserController(), url: url, isPrivate: isPrivate)
@@ -421,12 +516,6 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
           title: closed.title,
           isDesktopMode: closed.isDesktopMode,
         );
-        _recentlyClosedTabs
-          ..removeWhere((t) => t.url == closed.url)
-          ..insert(0, closedRecord!);
-        if (_recentlyClosedTabs.length > 15) {
-          _recentlyClosedTabs.removeRange(15, _recentlyClosedTabs.length);
-        }
       }
       if (priv) _notifyPrivateCount();
       if (pool.isEmpty) {
@@ -440,6 +529,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       _urlController.text = _activeTab.isHome ? '' : _activeTab.url; _detectedMedia.clear();
       if (!priv) _persistTabs();
     });
+    _pruneTabViewCache();
     if (!_activeTab.isHome) _activeTab.controller.setActive(true);
     _setChromeVisible(true);
     if (closedRecord != null && mounted) {
@@ -462,7 +552,6 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   }
 
   void _reopenClosedTab(RecentlyClosedTab rec) {
-    setState(() => _recentlyClosedTabs.remove(rec));
     _openInNewTab(rec.url, isPrivate: false, isDesktopMode: rec.isDesktopMode);
   }
 
@@ -475,6 +564,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
         _activeTabId = _normalTabs.last.id; _urlController.text = _activeTab.isHome ? '' : _activeTab.url;
       }
     });
+    _pruneTabViewCache();
     _setChromeVisible(true);
   }
 
@@ -485,12 +575,10 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
         context,
         normalTabs: [for (final t in _normalTabs) if (!t.isHome) t.info(isActive: !_isPrivateMode && t.id == _activeTabId)],
         privateTabs: [for (final t in _privateTabs) if (!t.isHome) t.info(isActive: _isPrivateMode && t.id == _activeTabId)],
-        recentlyClosedTabs: List.unmodifiable(_recentlyClosedTabs),
         initialSegment: _isPrivateMode ? 1 : 0,
         onSelect: (id, priv) => _selectTab(id, priv),
         onClose: (id, priv) => _closeTab(id, priv),
         onNewTab: (priv) => _newTab(priv),
-        onReopenClosed: _reopenClosedTab,
       );
     } finally {
       _isTabsSheetOpen = false;
@@ -608,7 +696,8 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     if (!MediaSnifferService.isAllowedMedia(url: u, mediaType: typ)) return;
     final cleanU = MediaSnifferService.stripQuery(u);
     if (_detectedMedia.any((m) => MediaSnifferService.stripQuery(m.url) == cleanU && m.type == typ)) return;
-    setState(() => _detectedMedia.add(DetectedMedia(url: u, referer: _activeTab.url, title: t.isNotEmpty && t != _homeUrl ? t : 'Media Stream ${_detectedMedia.length + 1}', type: typ)));
+    _detectedMedia.add(DetectedMedia(url: u, referer: _activeTab.url, title: t.isNotEmpty && t != _homeUrl ? t : 'Media Stream ${_detectedMedia.length + 1}', type: typ));
+    _scheduleMediaSync();
   }
   void _onUrlUpdated(String u) {
     setState(() => _urlController.text = u);
@@ -682,19 +771,19 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     final title = _activeTab.title.isNotEmpty ? _activeTab.title : s.pageUrl;
     final items = MediaSnifferService.instance.buildItems(vid, title);
     if (items.isEmpty) return;
-    setState(() {
-      _detectedMedia.removeWhere((m) => m.sniffed && m.videoId == vid);
-      for (final i in items) {
-        _detectedMedia.removeWhere((m) => !m.sniffed && m.videoId == vid && m.videoItag == i.videoItag);
-        if (!_detectedMedia.any((m) => m.url == i.url)) _detectedMedia.add(i);
-      }
-    });
+    _detectedMedia.removeWhere((m) => m.sniffed && m.videoId == vid);
+    for (final i in items) {
+      _detectedMedia.removeWhere((m) => !m.sniffed && m.videoId == vid && m.videoItag == i.videoItag);
+      if (!_detectedMedia.any((m) => m.url == i.url)) _detectedMedia.add(i);
+    }
+    _scheduleMediaSync();
   }
 
   void _onRemovedSniffedUrl(String cleanUrl) {
     if (!mounted || YoutubeGrabberService.isYouTubeUrl(_activeTab.url)) return;
     if (_detectedMedia.any((m) => MediaSnifferService.stripQuery(m.url) == cleanUrl)) {
-      setState(() => _detectedMedia.removeWhere((m) => MediaSnifferService.stripQuery(m.url) == cleanUrl));
+      _detectedMedia.removeWhere((m) => MediaSnifferService.stripQuery(m.url) == cleanUrl);
+      _scheduleMediaSync();
     }
   }
 
@@ -709,32 +798,33 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     if (!matchesTab) return;
     final detected = MediaSnifferService.instance.toDetectedMedia(g, pageTitle: _activeTab.title);
     final cleanUrl = MediaSnifferService.stripQuery(detected.url);
-    setState(() {
-      if (g.replacesUrl != null) {
-        final cleanReplaced = MediaSnifferService.stripQuery(g.replacesUrl!);
-        _detectedMedia.removeWhere((m) => m.type == 'stream' && MediaSnifferService.stripQuery(m.url) == cleanReplaced);
-      }
-      final idx = _detectedMedia.indexWhere((m) => MediaSnifferService.stripQuery(m.url) == cleanUrl && m.type == detected.type && (m.quality ?? '') == (detected.quality ?? ''));
-      if (idx >= 0) _detectedMedia[idx] = detected;
-      else _detectedMedia.add(detected);
-    });
+    if (g.replacesUrl != null) {
+      final cleanReplaced = MediaSnifferService.stripQuery(g.replacesUrl!);
+      _detectedMedia.removeWhere((m) => m.type == 'stream' && MediaSnifferService.stripQuery(m.url) == cleanReplaced);
+    }
+    final idx = _detectedMedia.indexWhere((m) => MediaSnifferService.stripQuery(m.url) == cleanUrl && m.type == detected.type && (m.quality ?? '') == (detected.quality ?? ''));
+    if (idx >= 0) _detectedMedia[idx] = detected;
+    else _detectedMedia.add(detected);
+    _scheduleMediaSync();
   }
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final activeIndex = _activeTabs.indexWhere((t) => t.id == _activeTabId).clamp(0, _activeTabs.length - 1);
-    final canHandleBack = _isFullScreen || _isAppFullScreen || _activeTab.canGoBack || !_activeTab.isHome;
+    final canHandleBack = _isMenuOpen || _isFullScreen || _isAppFullScreen || _activeTab.canGoBack || !_activeTab.isHome;
     final isCurrentBookmarked = BookmarksService.instance.isBookmarked(_activeTab.url);
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final barBgColor = _isPrivateMode ? const Color(0xFF0C0E14) : colorScheme.surface;
-    final hideChrome = _isFullScreen || _isInPipMode;
+    final hideChrome = _isFullScreen;
 
-    return PopScope(
+    final screen = PopScope(
       canPop: !canHandleBack,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
-          if (_isFullScreen) {
+          if (_isMenuOpen) {
+            _closeMenu();
+          } else if (_isFullScreen) {
             _activeTab.controller.exitFullScreen();
             _setFullScreen(false);
           } else if (_isAppFullScreen) {
@@ -758,7 +848,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
               Positioned.fill(
                 child: IndexedStack(
                   index: activeIndex,
-                  children: [for (final tab in _activeTabs) _buildTabView(tab, keyboardOpen: keyboardOpen)],
+                  children: [for (final tab in _activeTabs) _cachedTabView(tab, keyboardOpen: keyboardOpen)],
                 ),
               ),
               if (!hideChrome && !_activeTab.isHome && (_detectedMedia.isNotEmpty || YoutubeGrabberService.extractVideoId(_activeTab.url) != null))
@@ -780,7 +870,6 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                       animation: _chromeAnimation,
                       builder: (context, child) {
                         final t = _shouldPinChrome ? 1.0 : _chromeAnimation.value;
-                        if (t <= 0.01) return const SizedBox.shrink();
                         return Transform.translate(
                           offset: Offset(0, -_topBarHeight * (1.0 - t)),
                           child: child,
@@ -827,7 +916,6 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                       animation: _chromeAnimation,
                       builder: (context, child) {
                         final t = _shouldPinChrome ? 1.0 : _chromeAnimation.value;
-                        if (t <= 0.01) return const SizedBox.shrink();
                         return Transform.translate(
                           offset: Offset(0, _bottomBarHeight * (1.0 - t)),
                           child: child,
@@ -840,7 +928,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                         tabCount: _activeTabs.where((t) => !t.isHome).length,
                         isPrivate: _isPrivateMode, isAppFullScreen: _isAppFullScreen,
                         isDesktopMode: _activeTab.isDesktopMode,
-                        onOpenTabs: _openTabsSheet, onNewTab: () => _newTab(), onMenuAction: _handleMenuAction,
+                        onOpenTabs: _openTabsSheet, onNewTab: () => _newTab(), onMenu: _openMenu,
                       ),
                     ),
                   ),
@@ -858,11 +946,67 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                     onClose: () { setState(() => _isFindInPageVisible = false); _activeTab.controller.clearFindInPage(); },
                   ),
                 ),
+              if (_menuCardMounted)
+                Positioned.fill(
+                  child: Offstage(
+                    offstage: !_isMenuOpen && !_menuPaintWarmup,
+                    child: IgnorePointer(
+                      ignoring: !_isMenuOpen,
+                      child: Opacity(
+                        opacity: _isMenuOpen ? 1.0 : 0.01,
+                        child: _menuOverlay(),
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
       ),
     );
+    if (PlatformViewRendering.useHcpp) return screen;
+    // No ripple/highlight animations over GeckoView on classic HC.
+    return Theme(
+      data: Theme.of(context).copyWith(splashFactory: NoSplash.splashFactory),
+      child: screen,
+    );
+  }
+
+  Widget _cachedTabView(BrowserTabSession tab, {bool keyboardOpen = false}) {
+    final isActive = tab.id == _activeTabId;
+    final isHome = tab.isHome;
+    final hasError = tab.pageError != null;
+    final cached = _tabViewCache[tab.id];
+    if (cached != null &&
+        cached.isActive == isActive &&
+        cached.isLoaded == tab.isLoaded &&
+        cached.isHome == isHome &&
+        cached.isDesktopMode == tab.isDesktopMode &&
+        cached.hasError == hasError &&
+        (!isHome || (cached.keyboardOpen == keyboardOpen && cached.isFullScreen == _isFullScreen))) {
+      return cached.view;
+    }
+
+    final view = _buildTabView(tab, keyboardOpen: keyboardOpen);
+    _tabViewCache[tab.id] = _CachedTabView(
+      view: view,
+      isActive: isActive,
+      isLoaded: tab.isLoaded,
+      isHome: isHome,
+      isDesktopMode: tab.isDesktopMode,
+      hasError: hasError,
+      keyboardOpen: keyboardOpen,
+      isFullScreen: _isFullScreen,
+    );
+    return view;
+  }
+
+  void _pruneTabViewCache() {
+    final liveIds = <String>{
+      for (final t in _normalTabs) t.id,
+      for (final t in _privateTabs) t.id,
+    };
+    _tabViewCache.removeWhere((id, _) => !liveIds.contains(id));
   }
 
   Widget _buildTabView(BrowserTabSession tab, {bool keyboardOpen = false}) {
@@ -873,15 +1017,17 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
         onRemoveQuickLink: (item) => BrowserShortcutHelper.confirmRemoveQuickLink(context, item),
         quickLinks: QuickLinksService.instance.quickLinks, bookmarks: BookmarksService.instance.bookmarks,
       );
-      if (_isFullScreen) return home;
+      if (_isFullScreen) return KeyedSubtree(key: ValueKey(tab.id), child: home);
       return Padding(
+        key: ValueKey(tab.id),
         padding: EdgeInsets.only(top: _topBarHeight, bottom: keyboardOpen ? 0.0 : _bottomBarHeight),
         child: home,
       );
     }
-    if (!tab.isLoaded) return const SizedBox.shrink();
+    if (!tab.isLoaded) return SizedBox.shrink(key: ValueKey(tab.id));
     final isActive = tab.id == _activeTabId;
     return Stack(
+      key: ValueKey(tab.id),
       children: [
         RepaintBoundary(child: BrowserTabViewport(
           key: ValueKey(tab.id), tab: tab, isActive: isActive, onUrlChanged: _onUrlUpdated,
@@ -926,4 +1072,27 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       ],
     );
   }
+}
+
+/// Structural inputs that require rebuilding a tab's platform-view widget.
+class _CachedTabView {
+  final Widget view;
+  final bool isActive;
+  final bool isLoaded;
+  final bool isHome;
+  final bool isDesktopMode;
+  final bool hasError;
+  final bool keyboardOpen;
+  final bool isFullScreen;
+
+  const _CachedTabView({
+    required this.view,
+    required this.isActive,
+    required this.isLoaded,
+    required this.isHome,
+    required this.isDesktopMode,
+    required this.hasError,
+    required this.keyboardOpen,
+    required this.isFullScreen,
+  });
 }

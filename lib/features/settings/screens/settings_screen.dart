@@ -137,7 +137,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   SettingsRowItem(
                     icon: PhosphorIcons.playCircle,
                     title: 'Media & playback',
-                    subtitle: 'Background play, controls, and Picture-in-Picture',
+                    subtitle: 'Background play and media notification controls',
                     trailing: _buildChevron(isDark),
                     onTap: () => context.push('/settings/media-playback'),
                   ),
@@ -341,11 +341,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       ),
       SettingsSearchEntry(
         section: 'Browsing',
-        keywords: const ['background play', 'lockscreen', 'pip', 'picture in picture', 'notification controls', 'audio', 'video'],
+        keywords: const ['background play', 'lockscreen', 'notification controls', 'audio', 'video'],
         row: SettingsRowItem(
           icon: PhosphorIcons.playCircle,
           title: 'Media & playback',
-          subtitle: 'Background play, controls, and Picture-in-Picture',
+          subtitle: 'Background play and media notification controls',
           trailing: _buildChevron(isDark),
           onTap: () => context.push('/settings/media-playback'),
         ),

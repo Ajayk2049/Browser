@@ -4,6 +4,7 @@ import '../../../theme/tokens/app_radius.dart';
 import '../../../theme/tokens/app_spacing.dart';
 import '../../../theme/tokens/app_typography.dart';
 import '../services/site_permissions_service.dart';
+import '../utils/platform_view_rendering.dart';
 import 'page_certificate_card.dart';
 
 /// Modal bottom sheet showing SSL/TLS certifier and user-controlled site permissions.
@@ -23,6 +24,7 @@ class PageSecuritySheet extends StatefulWidget {
         context: context,
         isScrollControlled: true,
         backgroundColor: Colors.transparent,
+        sheetAnimationStyle: PlatformViewRendering.overlayAnimationStyle,
         builder: (_) => PageSecuritySheet(url: url, title: title),
       );
 

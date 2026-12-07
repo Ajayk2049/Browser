@@ -20,7 +20,7 @@ enum AppLinksMode {
 }
 
 /// Manages external app link behavior and Media & Playback toggles (Background
-/// play, Media notification controls, and Picture-in-Picture).
+/// play and Media notification controls).
 class BrowserBehaviorSettingsService extends ChangeNotifier {
   static final BrowserBehaviorSettingsService instance =
       BrowserBehaviorSettingsService._internal();
@@ -33,13 +33,14 @@ class BrowserBehaviorSettingsService extends ChangeNotifier {
   AppLinksMode _appLinksMode = AppLinksMode.prompt;
   bool _backgroundPlayEnabled = false;
   bool _mediaControlsEnabled = true;
-  bool _pipEnabled = true;
+  bool _notificationsGranted = true;
   bool _isInitialized = false;
 
   AppLinksMode get appLinksMode => _appLinksMode;
   bool get backgroundPlayEnabled => _backgroundPlayEnabled;
   bool get mediaControlsEnabled => _mediaControlsEnabled;
-  bool get pipEnabled => _pipEnabled;
+  bool get pipEnabled => false;
+  bool get notificationsGranted => _notificationsGranted;
 
   Future<void> init() async {
     if (_isInitialized) return;
@@ -51,9 +52,9 @@ class BrowserBehaviorSettingsService extends ChangeNotifier {
         _appLinksMode = AppLinksMode.fromKey(map['appLinksMode'] as String?);
         _backgroundPlayEnabled = map['backgroundPlayEnabled'] as bool? ?? false;
         _mediaControlsEnabled = map['mediaControlsEnabled'] as bool? ?? true;
-        _pipEnabled = map['pipEnabled'] as bool? ?? true;
         notifyListeners();
       }
+      await refreshPermissionStatus();
       await _syncToNative();
     } catch (e) {
       debugPrint('BrowserBehaviorSettingsService.init error: $e');
@@ -84,12 +85,30 @@ class BrowserBehaviorSettingsService extends ChangeNotifier {
     await _persist();
   }
 
-  Future<void> setPipEnabled(bool enabled) async {
-    if (_pipEnabled == enabled) return;
-    _pipEnabled = enabled;
-    notifyListeners();
-    await _syncToNative();
-    await _persist();
+  Future<void> refreshPermissionStatus() async {
+    try {
+      final res = await _channel.invokeMapMethod<String, dynamic>('getMediaPermissionsStatus');
+      if (res == null) return;
+      _notificationsGranted = res['notifications'] as bool? ?? true;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<bool> requestNotificationPermission() async {
+    try {
+      final granted = await _channel.invokeMethod<bool>('requestNotificationPermission') ?? false;
+      _notificationsGranted = granted;
+      notifyListeners();
+      return granted;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> openNotificationSettings() async {
+    try {
+      await _channel.invokeMethod('openNotificationSettings');
+    } catch (_) {}
   }
 
   @visibleForTesting
@@ -97,12 +116,12 @@ class BrowserBehaviorSettingsService extends ChangeNotifier {
     AppLinksMode? appLinksMode,
     bool? backgroundPlayEnabled,
     bool? mediaControlsEnabled,
-    bool? pipEnabled,
+    bool? notificationsGranted,
   }) {
     if (appLinksMode != null) _appLinksMode = appLinksMode;
     if (backgroundPlayEnabled != null) _backgroundPlayEnabled = backgroundPlayEnabled;
     if (mediaControlsEnabled != null) _mediaControlsEnabled = mediaControlsEnabled;
-    if (pipEnabled != null) _pipEnabled = pipEnabled;
+    if (notificationsGranted != null) _notificationsGranted = notificationsGranted;
     _isInitialized = true;
     notifyListeners();
   }
@@ -113,7 +132,7 @@ class BrowserBehaviorSettingsService extends ChangeNotifier {
         'appLinksMode': _appLinksMode.storageKey,
         'backgroundPlayEnabled': _backgroundPlayEnabled,
         'mediaControlsEnabled': _mediaControlsEnabled,
-        'pipEnabled': _pipEnabled,
+        'pipEnabled': false,
       });
     } catch (_) {}
   }
@@ -126,7 +145,7 @@ class BrowserBehaviorSettingsService extends ChangeNotifier {
           'appLinksMode': _appLinksMode.storageKey,
           'backgroundPlayEnabled': _backgroundPlayEnabled,
           'mediaControlsEnabled': _mediaControlsEnabled,
-          'pipEnabled': _pipEnabled,
+          'pipEnabled': false,
         }),
       );
     } catch (e) {

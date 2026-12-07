@@ -4,6 +4,7 @@ import '../../../theme/tokens/app_motion.dart';
 import '../../../theme/tokens/app_radius.dart';
 import '../../../theme/tokens/app_spacing.dart';
 import '../../../theme/tokens/app_typography.dart';
+import '../utils/platform_view_rendering.dart';
 
 /// Actions exposed by the browser's menu.
 enum BrowserMenuAction {
@@ -21,6 +22,64 @@ enum BrowserMenuAction {
   const BrowserMenuAction(this.icon, this.label);
   final IconData icon;
   final String label;
+}
+
+/// In-tree browser menu overlay. Rendering the menu inside the browser's
+/// existing Flutter scene avoids allocating a new Navigator route/overlay over
+/// GeckoView, which was the source of the first-open hitch on classic HC.
+class BrowserMenuOverlay extends StatelessWidget {
+  final bool canGoForward;
+  final bool isAppFullScreen;
+  final bool isHome;
+  final bool isDesktopMode;
+  final double bottom;
+  final VoidCallback onDismiss;
+  final ValueChanged<BrowserMenuAction> onSelected;
+
+  const BrowserMenuOverlay({
+    super.key,
+    required this.canGoForward,
+    required this.isAppFullScreen,
+    required this.isHome,
+    required this.isDesktopMode,
+    required this.onDismiss,
+    required this.onSelected,
+    this.bottom = 73.0,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final card = _BrowserMenuCard(
+      isDark: theme.brightness == Brightness.dark,
+      colorScheme: theme.colorScheme,
+      canGoForward: canGoForward,
+      isAppFullScreen: isAppFullScreen,
+      isHome: isHome,
+      isDesktopMode: isDesktopMode,
+      onAction: onSelected,
+    );
+
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onDismiss,
+            child: ColoredBox(
+              color: Colors.black.withValues(alpha: 0.15),
+            ),
+          ),
+        ),
+        Positioned(
+          right: 12.0,
+          bottom: bottom,
+          width: 224.0,
+          child: card,
+        ),
+      ],
+    );
+  }
 }
 
 /// Material 3 Expressive popup menu trigger anchored to the bottom bar Menu button.
@@ -74,6 +133,35 @@ class BrowserMenuPopup extends StatelessWidget {
     );
   }
 
+  /// Builds and paints the menu route once, nearly invisibly, so the first
+  /// real open does not pay the cold route/overlay/first-glyph cost.
+  static Future<void> prewarm(
+    BuildContext context, {
+    required bool canGoForward,
+    required bool isHome,
+    required bool isDesktopMode,
+    required bool isAppFullScreen,
+  }) async {
+    if (PlatformViewRendering.useHcpp) return;
+    final size = MediaQuery.sizeOf(context);
+    final theme = Theme.of(context);
+    final navigator = Navigator.of(context);
+    final route = _BrowserMenuRoute(
+      buttonRect: Rect.fromLTWH(size.width - 236, size.height - 80, 224, 64),
+      onSelected: (_) {},
+      canGoForward: canGoForward,
+      isAppFullScreen: isAppFullScreen,
+      isHome: isHome,
+      isDesktopMode: isDesktopMode,
+      isDark: theme.brightness == Brightness.dark,
+      colorScheme: theme.colorScheme,
+      prewarm: true,
+    );
+    navigator.push(route);
+    await Future<void>.delayed(const Duration(milliseconds: 48));
+    if (navigator.canPop()) navigator.pop();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Builder(
@@ -102,6 +190,7 @@ class _BrowserMenuRoute extends PopupRoute<BrowserMenuAction> {
   final bool isDesktopMode;
   final bool isDark;
   final ColorScheme colorScheme;
+  final bool prewarm;
 
   _BrowserMenuRoute({
     required this.buttonRect,
@@ -112,18 +201,25 @@ class _BrowserMenuRoute extends PopupRoute<BrowserMenuAction> {
     required this.isDesktopMode,
     required this.isDark,
     required this.colorScheme,
+    this.prewarm = false,
   });
 
   @override
-  Color? get barrierColor => Colors.black.withValues(alpha: 0.15);
+  Color? get barrierColor => prewarm
+      ? const Color(0x01000000)
+      : Colors.black.withValues(alpha: 0.15);
   @override
-  bool get barrierDismissible => true;
+  bool get barrierDismissible => !prewarm;
   @override
   String? get barrierLabel => 'Dismiss menu';
   @override
-  Duration get transitionDuration => const Duration(milliseconds: 240);
+  Duration get transitionDuration => PlatformViewRendering.useHcpp
+      ? AppMotion.fast
+      : Duration.zero;
   @override
-  Duration get reverseTransitionDuration => const Duration(milliseconds: 180);
+  Duration get reverseTransitionDuration => PlatformViewRendering.useHcpp
+      ? const Duration(milliseconds: 90)
+      : Duration.zero;
 
   @override
   Widget buildTransitions(
@@ -132,6 +228,11 @@ class _BrowserMenuRoute extends PopupRoute<BrowserMenuAction> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
+    // Classic HC synchronizes the whole Flutter surface with GeckoView on
+    // every animated frame. Snap menu overlays there instead of animating;
+    // HCPP keeps the short fade/scale.
+    if (!PlatformViewRendering.useHcpp) return child;
+
     final size = MediaQuery.sizeOf(context);
     const menuWidth = 224.0;
     const rightMargin = 12.0;
@@ -141,15 +242,15 @@ class _BrowserMenuRoute extends PopupRoute<BrowserMenuAction> {
     return FadeTransition(
       opacity: CurvedAnimation(
         parent: animation,
-        curve: const Interval(0.0, 0.6, curve: Curves.easeOut),
+        curve: const Interval(0.0, 0.55, curve: Curves.easeOut),
         reverseCurve: Curves.easeIn,
       ),
       child: ScaleTransition(
         alignment: Alignment(originX * 2 - 1, 1.0),
-        scale: Tween<double>(begin: 0.15, end: 1.0).animate(
+        scale: Tween<double>(begin: 0.94, end: 1.0).animate(
           CurvedAnimation(
             parent: animation,
-            curve: AppMotion.spring,
+            curve: AppMotion.easeOut,
             reverseCurve: Curves.easeInCubic,
           ),
         ),
@@ -165,7 +266,7 @@ class _BrowserMenuRoute extends PopupRoute<BrowserMenuAction> {
     Animation<double> secondaryAnimation,
   ) {
     final size = MediaQuery.sizeOf(context);
-    return Stack(
+    final page = Stack(
       children: [
         Positioned(
           bottom: size.height - buttonRect.top + 8.0,
@@ -180,11 +281,21 @@ class _BrowserMenuRoute extends PopupRoute<BrowserMenuAction> {
             isDesktopMode: isDesktopMode,
             onAction: (a) {
               Navigator.of(context).pop();
-              onSelected(a);
+              // Let the menu route leave the tree before building a heavy
+              // destination (settings/downloads); otherwise both build in
+              // the same frame and cause a visible hitch.
+              WidgetsBinding.instance.addPostFrameCallback((_) => onSelected(a));
             },
           ),
         ),
       ],
+    );
+    if (!prewarm) return page;
+    // Nearly invisible warm-up paint; IgnorePointer keeps it inert.
+    return IgnorePointer(
+      child: ExcludeSemantics(
+        child: Opacity(opacity: 0.01, child: page),
+      ),
     );
   }
 }
@@ -215,41 +326,42 @@ class _BrowserMenuCard extends StatelessWidget {
         ? const Color(0xFF263042)
         : colorScheme.outlineVariant.withValues(alpha: 0.55);
 
-    return Material(
-      color: Colors.transparent,
-      child: Container(
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(AppRadius.m3Lg),
-          border: Border.all(color: border),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildItem(BrowserMenuAction.forward, enabled: canGoForward),
-              _buildItem(BrowserMenuAction.findInPage),
-              if (!isHome) _buildItem(BrowserMenuAction.desktopMode),
-              _buildItem(BrowserMenuAction.fullScreen),
-              if (!isHome) ...[
-                Divider(height: 1, thickness: 1, color: border),
-                _buildItem(BrowserMenuAction.saveAsPdf),
-                _buildItem(BrowserMenuAction.printPage),
-                _buildItem(BrowserMenuAction.addToHomeScreen),
-              ],
-              Divider(height: 1, thickness: 1, color: border),
-              for (final a in const [
-                BrowserMenuAction.history,
-                BrowserMenuAction.bookmarks,
-              ])
-                _buildItem(a),
-              Divider(height: 1, thickness: 1, color: border),
-              _buildItem(BrowserMenuAction.settings),
+    final card = Material(
+      color: bg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.m3Lg),
+        side: BorderSide(color: border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildItem(BrowserMenuAction.forward, enabled: canGoForward),
+            _buildItem(BrowserMenuAction.findInPage),
+            if (!isHome) _buildItem(BrowserMenuAction.desktopMode),
+            _buildItem(BrowserMenuAction.fullScreen),
+            if (!isHome) ...[
+              _buildItem(BrowserMenuAction.saveAsPdf),
+              _buildItem(BrowserMenuAction.printPage),
+              _buildItem(BrowserMenuAction.addToHomeScreen),
             ],
-          ),
+            for (final a in const [
+              BrowserMenuAction.history,
+              BrowserMenuAction.bookmarks,
+            ])
+              _buildItem(a),
+            _buildItem(BrowserMenuAction.settings),
+          ],
         ),
       ),
+    );
+
+    if (PlatformViewRendering.useHcpp) return card;
+    // No ripple animation over GeckoView on classic HC.
+    return Theme(
+      data: Theme.of(context).copyWith(splashFactory: NoSplash.splashFactory),
+      child: card,
     );
   }
 

@@ -6,6 +6,7 @@ import 'features/browser/services/bookmarks_service.dart';
 import 'features/browser/services/history_service.dart';
 import 'features/browser/services/quick_links_service.dart';
 import 'features/browser/services/site_permissions_service.dart';
+import 'features/browser/utils/platform_view_rendering.dart';
 import 'features/downloads/downloads.dart';
 import 'features/onboarding/services/onboarding_service.dart';
 import 'features/settings/services/appearance_settings_service.dart';
@@ -16,6 +17,8 @@ import 'features/settings/services/web_extension_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Probe the fastest platform-view renderer before any GeckoView exists.
+  await PlatformViewRendering.initialize();
   // Register the extension/native channel handlers before the Gecko runtime
   // installs the bundled sniffer extension, otherwise early `onSniffedMedia`
   // messages are delivered to nobody and dropped.

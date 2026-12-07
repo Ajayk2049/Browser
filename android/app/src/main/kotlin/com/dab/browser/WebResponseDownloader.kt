@@ -49,7 +49,8 @@ object WebResponseDownloader {
             segmentsCount = 1,
             totalBytes = totalBytes,
             status = DownloadStatus.DOWNLOADING,
-            activeStartMs = System.currentTimeMillis()
+            activeStartMs = System.currentTimeMillis(),
+            createdAtMs = System.currentTimeMillis()
         )
 
         val db = DownloadDatabase(appContext)

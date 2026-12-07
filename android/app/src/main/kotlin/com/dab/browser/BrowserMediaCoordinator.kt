@@ -48,7 +48,16 @@ object BrowserMediaCoordinator {
     @Volatile private var videoWidth: Int = 0
     @Volatile private var videoHeight: Int = 0
     @Volatile private var isAppForeground: Boolean = true
+    @Volatile var isActivityResumed: Boolean = true
+        private set
     @Volatile var isInPipMode: Boolean = false
+        private set
+    @Volatile var onPipStateRefreshNeeded: (() -> Unit)? = null
+    @Volatile private var lastServiceKey: String = ""
+    @Volatile private var lastPositionSyncAtMs: Long = 0L
+    @Volatile private var lastSyncedPosMs: Long = -1L
+    @Volatile private var lastPipKey: String = ""
+    @Volatile private var pipTransitionGraceUntilMs: Long = 0L
 
     fun register(view: GeckoPlatformView, context: Context) {
         appContext = context.applicationContext
@@ -65,29 +74,106 @@ object BrowserMediaCoordinator {
 
     fun setAppForeground(context: Context, foreground: Boolean) {
         appContext = context.applicationContext
+        if (isAppForeground == foreground) return
         isAppForeground = foreground
-        syncServiceState()
+        syncServiceState(force = true)
     }
 
     fun setFullscreen(session: GeckoSession, fullScreen: Boolean) {
         if (activeGeckoSession === session || fullScreen) {
             isFullscreenVideo = fullScreen
+            ExtensionManager.notifyBackgroundPlayChanged(shouldKeepPageVisible(), isInPipMode)
+            refreshPipStateIfChanged()
         }
     }
+
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block)
+    }
+
+    fun setPipMode(inPip: Boolean) {
+        if (inPip) {
+            pipTransitionGraceUntilMs = android.os.SystemClock.uptimeMillis() + 2000L
+        }
+        val changed = isInPipMode != inPip
+        isInPipMode = inPip
+        if (!changed && !inPip) return
+        android.util.Log.d("NavPerf", "BrowserMediaCoordinator setPipMode=$inPip playing=$isPlaying fs=$isFullscreenVideo")
+        runOnMain {
+            registeredViews.forEach { it.onPipModeChanged(inPip) }
+            ExtensionManager.notifyBackgroundPlayChanged(shouldKeepPageVisible(), isInPipMode)
+            syncServiceState(force = true)
+            refreshPipStateIfChanged()
+        }
+    }
+
+    fun onActivityResumed() {
+        isActivityResumed = true
+        if (isAppForeground) return
+        isAppForeground = true
+        runOnMain {
+            registeredViews.forEach { it.onActivityResumed() }
+            ExtensionManager.notifyBackgroundPlayChanged(shouldKeepPageVisible(), isInPipMode)
+            syncServiceState(force = true)
+        }
+    }
+
+    fun onActivityPaused() {
+        isActivityResumed = false
+        if (BrowserBehaviorStore.backgroundPlayEnabled && hasActiveMedia && isPlaying) {
+            syncServiceState(force = true)
+        }
+    }
+
+    fun onActivityStopped() {
+        if (!isAppForeground && !isInPipMode) return
+        isActivityResumed = false
+        isAppForeground = false
+        isInPipMode = false
+        runOnMain {
+            registeredViews.forEach { it.onActivityStopped() }
+            ExtensionManager.notifyBackgroundPlayChanged(shouldKeepPageVisible(), false)
+            syncServiceState(force = true)
+            refreshPipStateIfChanged()
+            GeckoRuntimeProvider.flushDeferredPauseIfNeeded()
+        }
+    }
+
+    fun shouldSuppressRuntimePause(): Boolean =
+        BrowserBehaviorStore.backgroundPlayEnabled && hasActiveMedia
+
+    fun shouldKeepPageVisible(): Boolean =
+        BrowserBehaviorStore.backgroundPlayEnabled
 
     fun onBehaviorSettingsChanged() {
-        mainHandler.post {
+        runOnMain {
             registeredViews.forEach { it.applyMediaPreferences() }
-            ExtensionManager.notifyBackgroundPlayChanged(BrowserBehaviorStore.backgroundPlayEnabled)
-            syncServiceState()
+            ExtensionManager.notifyBackgroundPlayChanged(shouldKeepPageVisible(), false)
+            syncServiceState(force = true)
+            refreshPipStateIfChanged()
+            if (!isAppForeground && !shouldSuppressRuntimePause()) {
+                GeckoRuntimeProvider.flushDeferredPauseIfNeeded()
+            }
         }
     }
 
-    fun canEnterPip(): Boolean =
-        BrowserBehaviorStore.pipEnabled && isPlaying && isFullscreenVideo
+    fun canEnterPip(): Boolean = false
 
-    fun shouldKeepSessionAliveOnPause(session: GeckoSession): Boolean =
-        isInPipMode || (BrowserBehaviorStore.backgroundPlayEnabled && isPlaying && activeGeckoSession === session)
+    fun shouldKeepSessionAliveOnPause(session: GeckoSession): Boolean {
+        return BrowserBehaviorStore.backgroundPlayEnabled &&
+            activeGeckoSession === session &&
+            (isPlaying || hasActiveMedia)
+    }
+
+    private fun refreshPipStateIfChanged() {
+        val key = "${canEnterPip()}|$isPlaying|$videoWidth|$videoHeight"
+        if (key == lastPipKey) return
+        lastPipKey = key
+        runOnMain {
+            registeredViews.forEach { it.applyMediaPreferences() }
+        }
+        onPipStateRefreshNeeded?.invoke()
+    }
 
     fun pipAspectRatio(): Pair<Int, Int>? {
         if (videoWidth <= 0 || videoHeight <= 0) return null
@@ -108,7 +194,20 @@ object BrowserMediaCoordinator {
         videoHeight = videoHeight
     )
 
-    fun dispatchPlay() { mainHandler.post { activeMediaSession?.play() } }
+    fun dispatchPlay() {
+        mainHandler.post {
+            if (BrowserBehaviorStore.backgroundPlayEnabled) {
+                GeckoRuntimeProvider.resumeForBackgroundMedia()
+                activeGeckoSession?.let { s ->
+                    if (s.isOpen) {
+                        s.setActive(true)
+                        s.setPriorityHint(GeckoSession.PRIORITY_HIGH)
+                    }
+                }
+            }
+            activeMediaSession?.play()
+        }
+    }
     fun dispatchPause() { mainHandler.post { activeMediaSession?.pause() } }
     fun dispatchStop() {
         mainHandler.post {
@@ -130,12 +229,13 @@ object BrowserMediaCoordinator {
                 activeMediaSession = mediaSession
                 hasActiveMedia = true
                 isPrivate = privateMode
-                syncServiceState()
+                syncServiceState(force = true)
             }
 
             override fun onDeactivated(session: GeckoSession, mediaSession: MediaSession) {
                 if (activeGeckoSession === session) {
                     clearActiveMedia()
+                    refreshPipStateIfChanged()
                 }
             }
 
@@ -153,10 +253,10 @@ object BrowserMediaCoordinator {
                 meta.artwork?.getBitmap(256)?.accept { bmp ->
                     if (activeGeckoSession === session) {
                         artwork = bmp
-                        syncServiceState()
+                        syncServiceState(force = true)
                     }
                 }
-                syncServiceState()
+                syncServiceState(force = true)
             }
 
             override fun onPlay(session: GeckoSession, mediaSession: MediaSession) {
@@ -165,13 +265,15 @@ object BrowserMediaCoordinator {
                 hasActiveMedia = true
                 isPlaying = true
                 isPrivate = privateMode
-                syncServiceState()
+                syncServiceState(force = true)
+                refreshPipStateIfChanged()
             }
 
             override fun onPause(session: GeckoSession, mediaSession: MediaSession) {
                 if (activeGeckoSession === session) {
                     isPlaying = false
-                    syncServiceState()
+                    syncServiceState(force = true)
+                    refreshPipStateIfChanged()
                 }
             }
 
@@ -179,6 +281,7 @@ object BrowserMediaCoordinator {
                 if (activeGeckoSession === session) {
                     isPlaying = false
                     clearActiveMedia()
+                    refreshPipStateIfChanged()
                 }
             }
 
@@ -188,9 +291,18 @@ object BrowserMediaCoordinator {
                 state: MediaSession.PositionState
             ) {
                 if (activeGeckoSession !== session) return
-                durationMs = if (state.duration.isFinite() && state.duration > 0) (state.duration * 1000).toLong() else -1L
-                positionMs = if (state.position.isFinite() && state.position >= 0) (state.position * 1000).toLong() else 0L
-                syncServiceState()
+                val newDur = if (state.duration.isFinite() && state.duration > 0) (state.duration * 1000).toLong() else -1L
+                val newPos = if (state.position.isFinite() && state.position >= 0) (state.position * 1000).toLong() else 0L
+                val durationChanged = newDur != durationMs
+                durationMs = newDur
+                positionMs = newPos
+                val now = android.os.SystemClock.uptimeMillis()
+                val jumped = kotlin.math.abs(newPos - lastSyncedPosMs) >= 4000L
+                if (durationChanged || (jumped && now - lastPositionSyncAtMs >= 3000L)) {
+                    lastPositionSyncAtMs = now
+                    lastSyncedPosMs = newPos
+                    syncServiceState(force = true)
+                }
             }
 
             override fun onFullscreen(
@@ -205,6 +317,8 @@ object BrowserMediaCoordinator {
                     videoWidth = meta.width.toInt()
                     videoHeight = meta.height.toInt()
                 }
+                ExtensionManager.notifyBackgroundPlayChanged(shouldKeepPageVisible(), isInPipMode)
+                refreshPipStateIfChanged()
             }
         }
     }
@@ -222,15 +336,21 @@ object BrowserMediaCoordinator {
         positionMs = 0L
         videoWidth = 0
         videoHeight = 0
-        syncServiceState()
+        syncServiceState(force = true)
+        if (!isAppForeground) {
+            GeckoRuntimeProvider.flushDeferredPauseIfNeeded()
+        }
     }
 
-    private fun syncServiceState() {
+    private fun syncServiceState(force: Boolean = false) {
         val ctx = appContext ?: return
         val needsNotification = hasActiveMedia && (
             BrowserBehaviorStore.mediaControlsEnabled ||
-                (BrowserBehaviorStore.backgroundPlayEnabled && isPlaying && !isAppForeground)
+                BrowserBehaviorStore.backgroundPlayEnabled
             )
+        val key = "$needsNotification|$isPlaying|$isPrivate|$title|$artist|$durationMs|${artwork != null}"
+        if (!force && key == lastServiceKey) return
+        lastServiceKey = key
         val intent = Intent(ctx, BrowserMediaService::class.java).apply {
             action = BrowserMediaService.ACTION_UPDATE
         }

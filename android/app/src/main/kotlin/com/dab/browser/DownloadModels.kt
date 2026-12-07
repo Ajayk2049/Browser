@@ -54,6 +54,7 @@ data class DownloadTask(
     @Volatile var requestHeaders: String? = null,
     @Volatile var supportsRanges: Boolean? = null,
     @Volatile var forceSingleThread: Boolean = false,
+    @Volatile var createdAtMs: Long = System.currentTimeMillis(),
     val segments: MutableList<DownloadSegment> = mutableListOf()
 ) {
     val progress: Double
@@ -104,6 +105,7 @@ data class DownloadTask(
             "audioBytes" to audioBytes,
             "requestHeaders" to requestHeaders,
             "supportsRanges" to supportsRanges,
+            "createdAtMs" to createdAtMs,
             "segmentProgresses" to segmentList
         )
     }

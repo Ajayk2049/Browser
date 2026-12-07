@@ -1,12 +1,105 @@
 import 'package:flutter/material.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import '../../browser/widgets/browser_toast.dart';
 import '../services/browser_behavior_settings_service.dart';
 import '../widgets/settings_app_bar.dart';
 import '../widgets/settings_group_card.dart';
 
 /// Full-screen settings page for background playback, lockscreen controls, and PiP.
-class MediaPlaybackSettingsScreen extends StatelessWidget {
+class MediaPlaybackSettingsScreen extends StatefulWidget {
   const MediaPlaybackSettingsScreen({super.key});
+
+  @override
+  State<MediaPlaybackSettingsScreen> createState() =>
+      _MediaPlaybackSettingsScreenState();
+}
+
+class _MediaPlaybackSettingsScreenState extends State<MediaPlaybackSettingsScreen>
+    with WidgetsBindingObserver {
+  bool _pendingEnableBg = false;
+  bool _pendingEnableControls = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    BrowserBehaviorSettingsService.instance.refreshPermissionStatus();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _handleResumePermissions();
+    }
+  }
+
+  Future<void> _handleResumePermissions() async {
+    final service = BrowserBehaviorSettingsService.instance;
+    await service.refreshPermissionStatus();
+    if (!mounted) return;
+    if (_pendingEnableBg && service.notificationsGranted) {
+      _pendingEnableBg = false;
+      await service.setBackgroundPlayEnabled(true);
+    }
+    if (_pendingEnableControls && service.notificationsGranted) {
+      _pendingEnableControls = false;
+      await service.setMediaControlsEnabled(true);
+    }
+  }
+
+  Future<bool> _ensureNotifications({required bool forBg, required bool forControls}) async {
+    final service = BrowserBehaviorSettingsService.instance;
+    await service.refreshPermissionStatus();
+    if (service.notificationsGranted) return true;
+
+    final granted = await service.requestNotificationPermission();
+    if (granted) return true;
+
+    _pendingEnableBg = forBg;
+    _pendingEnableControls = forControls;
+    if (mounted) {
+      BrowserToast.show(
+        context,
+        message: 'Allow notifications for background play & downloads',
+        icon: PhosphorIcons.bell,
+        actionLabel: 'Settings',
+        onAction: service.openNotificationSettings,
+      );
+    }
+    return false;
+  }
+
+  Future<void> _onToggleBackgroundPlay(bool next) async {
+    final service = BrowserBehaviorSettingsService.instance;
+    if (!next) {
+      _pendingEnableBg = false;
+      await service.setBackgroundPlayEnabled(false);
+      return;
+    }
+    if (await _ensureNotifications(forBg: true, forControls: false)) {
+      _pendingEnableBg = false;
+      await service.setBackgroundPlayEnabled(true);
+    }
+  }
+
+  Future<void> _onToggleMediaControls(bool next) async {
+    final service = BrowserBehaviorSettingsService.instance;
+    if (!next) {
+      _pendingEnableControls = false;
+      await service.setMediaControlsEnabled(false);
+      return;
+    }
+    if (await _ensureNotifications(forBg: false, forControls: true)) {
+      _pendingEnableControls = false;
+      await service.setMediaControlsEnabled(true);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -25,9 +118,27 @@ class MediaPlaybackSettingsScreen extends StatelessWidget {
       body: ListenableBuilder(
         listenable: service,
         builder: (context, _) {
+          final notifOk = service.notificationsGranted;
           return ListView(
             padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 32.0),
             children: [
+              _buildSectionHeader('PERMISSIONS', headerColor),
+              SettingsGroupCard(
+                items: [
+                  SettingsRowItem(
+                    icon: PhosphorIcons.bell,
+                    title: 'Notifications (Media & Downloads)',
+                    subtitle: notifOk
+                        ? 'Allowed for media controls, background play & downloads'
+                        : 'Tap to allow notifications across media & downloads',
+                    trailing: notifOk
+                        ? _buildStatusBadge('Allowed', isDark)
+                        : _buildChevron(isDark),
+                    onTap: () => _ensureNotifications(forBg: false, forControls: false),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20.0),
               _buildSectionHeader('PLAYBACK & CONTROLS', headerColor),
               SettingsGroupCard(
                 items: [
@@ -38,9 +149,9 @@ class MediaPlaybackSettingsScreen extends StatelessWidget {
                     trailing: _buildSwitch(
                       service.backgroundPlayEnabled,
                       isDark,
-                      service.setBackgroundPlayEnabled,
+                      _onToggleBackgroundPlay,
                     ),
-                    onTap: () => service.setBackgroundPlayEnabled(!service.backgroundPlayEnabled),
+                    onTap: () => _onToggleBackgroundPlay(!service.backgroundPlayEnabled),
                   ),
                   SettingsRowItem(
                     icon: PhosphorIcons.playCircle,
@@ -49,20 +160,9 @@ class MediaPlaybackSettingsScreen extends StatelessWidget {
                     trailing: _buildSwitch(
                       service.mediaControlsEnabled,
                       isDark,
-                      service.setMediaControlsEnabled,
+                      _onToggleMediaControls,
                     ),
-                    onTap: () => service.setMediaControlsEnabled(!service.mediaControlsEnabled),
-                  ),
-                  SettingsRowItem(
-                    icon: PhosphorIcons.pictureInPicture,
-                    title: 'Picture-in-Picture',
-                    subtitle: 'Minimize fullscreen video into a floating window',
-                    trailing: _buildSwitch(
-                      service.pipEnabled,
-                      isDark,
-                      service.setPipEnabled,
-                    ),
-                    onTap: () => service.setPipEnabled(!service.pipEnabled),
+                    onTap: () => _onToggleMediaControls(!service.mediaControlsEnabled),
                   ),
                 ],
               ),
@@ -86,6 +186,30 @@ class MediaPlaybackSettingsScreen extends StatelessWidget {
           ),
         ),
       );
+
+  Widget _buildChevron(bool isDark) => Icon(
+        PhosphorIcons.caretRight,
+        size: 18.0,
+        color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
+      );
+
+  Widget _buildStatusBadge(String label, bool isDark) {
+    final bg = isDark ? const Color(0xFF1E2433) : const Color(0xFFF1F5F9);
+    final border = isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1);
+    final textCol = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 3.0),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(6.0),
+        border: Border.all(color: border),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(fontFamily: 'Inter', fontSize: 11.0, fontWeight: FontWeight.w500, color: textCol),
+      ),
+    );
+  }
 
   Widget _buildSwitch(bool value, bool isDark, ValueChanged<bool> onChanged) {
     return SizedBox(

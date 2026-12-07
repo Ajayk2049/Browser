@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../theme/tokens/app_typography.dart';
+import '../utils/platform_view_rendering.dart';
 
 /// Monochrome floating toast matching the app UI, rendered on the root overlay
 /// so it appears cleanly above webpages and modal bottom sheets and vanishes
@@ -96,7 +97,13 @@ class _BrowserToastOverlayState extends State<_BrowserToastOverlay>
       end: Offset.zero,
     ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
 
-    _controller.forward();
+    if (PlatformViewRendering.useHcpp) {
+      _controller.forward();
+    } else {
+      // Snap over GeckoView on classic HC; the slide/fade would force a
+      // full-frame native surface sync for every frame.
+      _controller.value = 1.0;
+    }
     _autoDismissTimer = Timer(widget.duration, _close);
   }
 
@@ -105,6 +112,10 @@ class _BrowserToastOverlayState extends State<_BrowserToastOverlay>
     _isClosing = true;
     _autoDismissTimer?.cancel();
     _autoDismissTimer = null;
+    if (!PlatformViewRendering.useHcpp) {
+      widget.onDismissed();
+      return;
+    }
     await _controller.reverse();
     if (mounted) widget.onDismissed();
   }

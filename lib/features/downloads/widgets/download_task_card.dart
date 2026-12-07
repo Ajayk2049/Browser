@@ -7,6 +7,7 @@ import '../../../theme/tokens/app_typography.dart';
 import '../models/download_task.dart';
 import '../services/download_service.dart';
 import '../utils/download_file_icons.dart';
+import '../utils/download_list_grouping.dart';
 
 /// Production-grade 1DM+ download card supporting multithreaded chunk visualization.
 /// Complies with rules.md §13, §25.1, §25.2, §25.7, and §29.2 (< 250 lines).
@@ -15,6 +16,8 @@ class DownloadTaskCard extends StatelessWidget {
   final VoidCallback onDelete;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
+  final bool selectionMode;
+  final bool isSelected;
 
   const DownloadTaskCard({
     super.key,
@@ -22,6 +25,8 @@ class DownloadTaskCard extends StatelessWidget {
     required this.onDelete,
     this.onTap,
     this.onLongPress,
+    this.selectionMode = false,
+    this.isSelected = false,
   });
 
   String _getFileName() {
@@ -74,7 +79,9 @@ class DownloadTaskCard extends StatelessWidget {
     final fileIcon = _getFileIcon(fileName);
 
     final cardBg = isDark ? const Color(0xFF131722) : Colors.white;
-    final borderColor = isDark ? const Color(0xFF1E293B) : const Color(0xFFEDF0F5);
+    final borderColor = isSelected
+        ? (isDark ? Colors.white : const Color(0xFF0F172A))
+        : (isDark ? const Color(0xFF1E293B) : const Color(0xFFEDF0F5));
     final iconBg = isDark ? const Color(0xFF1E2533) : const Color(0xFFF1F5F9);
     final iconColor = isDark ? Colors.white : const Color(0xFF0F172A);
     final textColor = isDark ? Colors.white : const Color(0xFF0F172A);
@@ -100,7 +107,7 @@ class DownloadTaskCard extends StatelessWidget {
           decoration: BoxDecoration(
             color: cardBg,
             borderRadius: BorderRadius.circular(AppRadius.card),
-            border: Border.all(color: borderColor, width: 1),
+            border: Border.all(color: borderColor, width: isSelected ? 1.5 : 1),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -146,7 +153,13 @@ class DownloadTaskCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: AppSpacing.x2),
-                  _buildTrailingAction(isCompleted, textColor, subColor),
+                  selectionMode
+                      ? Icon(
+                          isSelected ? PhosphorIcons.checkCircleFill : PhosphorIcons.circle,
+                          size: 22,
+                          color: isSelected ? textColor : subColor,
+                        )
+                      : _buildTrailingAction(isCompleted, textColor, subColor),
                 ],
               ),
               if (isActive) ...[
@@ -165,7 +178,7 @@ class DownloadTaskCard extends StatelessWidget {
 
   String _buildSubtitle(bool isCompleted) {
     if (isCompleted) {
-      final date = task.dateLabel ?? 'Today';
+      final date = formatDownloadTaskDateLabel(task);
       return '${task.fileSizeFormatted} • $date';
     }
     if (task.status == DownloadStatus.linkExpired) {

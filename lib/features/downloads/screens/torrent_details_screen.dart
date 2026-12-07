@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../models/download_task.dart';
 import '../services/download_service.dart';
+import '../utils/download_list_grouping.dart';
 import '../widgets/delete_download_dialog.dart';
 import '../widgets/download_detail_components.dart';
 import '../widgets/speed_limit_dialog.dart';
@@ -227,7 +228,7 @@ class _TorrentDetailsScreenState extends State<TorrentDetailsScreen> {
           DownloadDetailComponents.buildDivider(borderColor),
           DownloadDetailComponents.buildDetailRow('Saved to', _task.destinationPath.isNotEmpty ? _task.destinationPath : '/storage/emulated/0/Download', fgColor, subColor, isPath: true),
           DownloadDetailComponents.buildDivider(borderColor),
-          DownloadDetailComponents.buildDetailRow('Added', _task.dateLabel ?? 'Today', fgColor, subColor),
+          DownloadDetailComponents.buildDetailRow('Added', formatDownloadTaskDateLabel(_task), fgColor, subColor),
           DownloadDetailComponents.buildDivider(borderColor),
           DownloadDetailComponents.buildDetailRow('Resume support', 'Yes', fgColor, subColor),
         ],

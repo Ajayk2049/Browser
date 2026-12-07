@@ -7,6 +7,7 @@
 # GeckoView keep rules
 -keep class org.mozilla.geckoview.** { *; }
 -keep interface org.mozilla.geckoview.** { *; }
+-keepclassmembers class androidx.lifecycle.LifecycleRegistry { *; }
 
 # WorkManager keep rules
 -keep class androidx.work.** { *; }

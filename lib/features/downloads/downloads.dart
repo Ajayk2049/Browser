@@ -4,6 +4,7 @@ export 'screens/downloads_screen.dart';
 export 'screens/torrent_details_screen.dart';
 export 'services/download_preferences_service.dart';
 export 'services/download_service.dart';
+export 'utils/download_list_grouping.dart';
 export 'utils/url_metadata_helper.dart';
 export 'widgets/add_download_dialog.dart';
 export 'widgets/download_parts_dialog.dart';

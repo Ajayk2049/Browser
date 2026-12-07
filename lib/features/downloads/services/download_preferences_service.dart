@@ -3,7 +3,21 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import '../../browser/utils/storage_persistence_helper.dart';
 
-/// Persistent download tuning preferences (parallel connection count).
+enum DownloadSortBy {
+  date('Sort by date'),
+  name('Sort by name'),
+  size('Sort by size');
+
+  const DownloadSortBy(this.label);
+  final String label;
+
+  static DownloadSortBy fromKey(String? key) => values.firstWhere(
+        (v) => v.name == key,
+        orElse: () => DownloadSortBy.date,
+      );
+}
+
+/// Persistent download tuning and list sorting preferences.
 class DownloadPreferencesService extends ChangeNotifier {
   DownloadPreferencesService._internal();
 
@@ -21,10 +35,12 @@ class DownloadPreferencesService extends ChangeNotifier {
 
   int _parts = defaultParts;
   int _maxConcurrent = defaultMaxConcurrent;
+  DownloadSortBy _sortBy = DownloadSortBy.date;
   bool _isInitialized = false;
 
   int get parts => _parts;
   int get maxConcurrent => _maxConcurrent;
+  DownloadSortBy get sortBy => _sortBy;
   String get maxConcurrentLabel => _maxConcurrent > maxFiniteConcurrent ? 'Unlimited' : '$_maxConcurrent';
 
   Future<void> init() async {
@@ -42,6 +58,7 @@ class DownloadPreferencesService extends ChangeNotifier {
       if (storedConcurrent != null) {
         _maxConcurrent = storedConcurrent.clamp(minMaxConcurrent, maxMaxConcurrent);
       }
+      _sortBy = DownloadSortBy.fromKey(decoded['sortBy'] as String?);
       notifyListeners();
     } catch (e) {
       debugPrint('DownloadPreferencesService.init error: $e');
@@ -64,11 +81,22 @@ class DownloadPreferencesService extends ChangeNotifier {
     unawaited(_persist());
   }
 
+  Future<void> setSortBy(DownloadSortBy value) async {
+    if (value == _sortBy) return;
+    _sortBy = value;
+    notifyListeners();
+    unawaited(_persist());
+  }
+
   Future<void> _persist() async {
     try {
       await StoragePersistenceHelper.writeData(
         _fileName,
-        jsonEncode({'parts': _parts, 'maxConcurrent': _maxConcurrent}),
+        jsonEncode({
+          'parts': _parts,
+          'maxConcurrent': _maxConcurrent,
+          'sortBy': _sortBy.name,
+        }),
       );
     } catch (e) {
       debugPrint('DownloadPreferencesService.setParts error: $e');

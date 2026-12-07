@@ -16,12 +16,22 @@ void main() {
     setUp(() {
       calls = <MethodCall>[];
       const channel = MethodChannel('com.dab/downloader');
+      bool notificationsGranted = true;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
         channel,
         (call) async {
           calls.add(call);
           if (call.method == 'getAutofillStatus') {
             return {'supported': true, 'enabled': false, 'serviceName': ''};
+          }
+          if (call.method == 'getMediaPermissionsStatus') {
+            return {
+              'notifications': notificationsGranted,
+            };
+          }
+          if (call.method == 'requestNotificationPermission') {
+            notificationsGranted = true;
+            return true;
           }
           return true;
         },
@@ -30,7 +40,7 @@ void main() {
         appLinksMode: AppLinksMode.prompt,
         backgroundPlayEnabled: false,
         mediaControlsEnabled: true,
-        pipEnabled: true,
+        notificationsGranted: true,
       );
     });
 
@@ -44,11 +54,10 @@ void main() {
       final svc = BrowserBehaviorSettingsService.instance;
       await svc.setBackgroundPlayEnabled(true);
       await svc.setMediaControlsEnabled(false);
-      await svc.setPipEnabled(false);
       await svc.setAppLinksMode(AppLinksMode.always);
 
       final syncCalls = calls.where((c) => c.method == 'syncBrowserBehavior').toList();
-      expect(syncCalls.length, 4);
+      expect(syncCalls.length, 3);
       final latest = Map<dynamic, dynamic>.from(syncCalls.last.arguments as Map);
       expect(latest['appLinksMode'], 'always');
       expect(latest['backgroundPlayEnabled'], isTrue);
@@ -99,7 +108,7 @@ void main() {
       expect(find.text('PLAYBACK & CONTROLS'), findsOneWidget);
       expect(find.text('Background & lockscreen play'), findsOneWidget);
       expect(find.text('Media notification controls'), findsOneWidget);
-      expect(find.text('Picture-in-Picture'), findsOneWidget);
+      expect(find.text('Picture-in-Picture'), findsNothing);
 
       await tester.tap(find.text('Background & lockscreen play'));
       await tester.pumpAndSettle();
@@ -108,10 +117,10 @@ void main() {
       router.pop();
       await tester.pumpAndSettle();
 
-      // Open inline search in Settings and filter by sub-page keyword ("pip").
+      // Open inline search in Settings and filter by sub-page keyword ("background play").
       await tester.tap(find.byType(IconButton).last);
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'pip');
+      await tester.enterText(find.byType(TextField), 'background play');
       await tester.pumpAndSettle();
       expect(find.text('Media & playback'), findsOneWidget);
       expect(find.text('Homepage'), findsNothing);

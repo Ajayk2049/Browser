@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../features/browser/utils/platform_view_rendering.dart';
 import 'tokens/app_radius.dart';
 import 'tokens/app_shapes.dart';
 import 'tokens/app_typography.dart';
@@ -64,9 +65,11 @@ class AppTheme {
       snackBarTheme: const SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
       ),
-      pageTransitionsTheme: const PageTransitionsTheme(
+      pageTransitionsTheme: PageTransitionsTheme(
         builders: {
-          TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+          TargetPlatform.android: PlatformViewRendering.useHcpp
+              ? const PredictiveBackPageTransitionsBuilder()
+              : const _InstantPageTransitionsBuilder(),
         },
       ),
     );
@@ -111,6 +114,24 @@ class AppTheme {
         color: colorScheme.onSurfaceVariant,
       ),
     );
+  }
+}
+
+/// Classic Hybrid Composition cannot animate a route over GeckoView without
+/// paying a full-frame surface sync. On those devices route changes are
+/// instant; HCPP devices keep the platform's predictive-back animation.
+class _InstantPageTransitionsBuilder extends PageTransitionsBuilder {
+  const _InstantPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    return child;
   }
 }
 

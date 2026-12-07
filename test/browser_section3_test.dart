@@ -34,36 +34,25 @@ void main() {
     expect(reloaded, 1);
   });
 
-  testWidgets('BrowserTabsSheet displays and reopens recently closed normal tabs', (tester) async {
-    RecentlyClosedTab? reopened;
-    const closedTab = RecentlyClosedTab(
-      url: 'https://example.org/docs',
-      title: 'Example Docs',
-    );
-
+  testWidgets('BrowserTabsSheet shows open tabs without a persistent recently closed list', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: BrowserTabsSheet(
-            normalTabs: const [],
+            normalTabs: const [
+              BrowserTabInfo(id: 't1', title: 'Example Docs', url: 'https://example.org/docs', isActive: true),
+            ],
             privateTabs: const [],
-            recentlyClosedTabs: const [closedTab],
             onSelect: (_, _) {},
             onClose: (_, _) {},
             onNewTab: (_) {},
-            onReopenClosed: (tab) => reopened = tab,
           ),
         ),
       ),
     );
 
-    expect(find.text('RECENTLY CLOSED'), findsOneWidget);
+    expect(find.text('RECENTLY CLOSED'), findsNothing);
     expect(find.text('Example Docs'), findsOneWidget);
-
-    await tester.tap(find.text('Example Docs'));
-    await tester.pumpAndSettle();
-
-    expect(reopened, closedTab);
   });
 
   testWidgets('BrowserToast renders above modal sheet and auto-dismisses after 3 seconds', (tester) async {

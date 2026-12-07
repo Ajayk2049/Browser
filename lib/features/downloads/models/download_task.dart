@@ -12,7 +12,7 @@ enum DownloadStatus {
 /// Complies with rules.md §29.1 and §29.2 (< 200 lines).
 class DownloadTask {
   final String id, url, destinationPath;
-  final int segmentsCount, totalBytes, downloadedBytes, speedBytesPerSec, speedLimitBytesPerSec, uploadSpeedBytesPerSec, uploadLimitBytesPerSec, etaSeconds, elapsedSeconds, seeders, leechers, audioBytes;
+  final int segmentsCount, totalBytes, downloadedBytes, speedBytesPerSec, speedLimitBytesPerSec, uploadSpeedBytesPerSec, uploadLimitBytesPerSec, etaSeconds, elapsedSeconds, seeders, leechers, audioBytes, createdAtMs;
   final double progress;
   final DownloadStatus status;
   final String? errorMessage, dateLabel, finalUrl, audioUrl, referer;
@@ -32,6 +32,7 @@ class DownloadTask {
     this.uploadSpeedBytesPerSec = 0,
     this.uploadLimitBytesPerSec = 0,
     this.audioBytes = 0,
+    this.createdAtMs = 0,
     this.progress = 0.0,
     this.etaSeconds = 0,
     this.elapsedSeconds = 0,
@@ -85,6 +86,17 @@ class DownloadTask {
     return '$downloadedBytes B';
   }
 
+  DateTime? get createdAt {
+    if (createdAtMs > 0) return DateTime.fromMillisecondsSinceEpoch(createdAtMs);
+    final idx = id.indexOf('_');
+    final head = idx > 0 ? id.substring(0, idx) : id;
+    final parsed = int.tryParse(head);
+    if (parsed != null && parsed >= 1500000000000) {
+      return DateTime.fromMillisecondsSinceEpoch(parsed);
+    }
+    return null;
+  }
+
   String get progressPercentage => '${(progress * 100).toStringAsFixed(1)}%';
 
   List<double> getChunks([int fallbackCount = 8]) {
@@ -126,6 +138,7 @@ class DownloadTask {
       audioUrl: map['audioUrl'] as String?,
       referer: map['referer'] as String?,
       audioBytes: (map['audioBytes'] as num?)?.toInt() ?? 0,
+      createdAtMs: (map['createdAtMs'] as num?)?.toInt() ?? 0,
       supportsRanges: map['supportsRanges'] as bool?,
       segmentProgresses: (map['segmentProgresses'] as List<dynamic>?)?.map((e) => (e as num).toDouble()).toList(),
     );
@@ -143,6 +156,7 @@ class DownloadTask {
         'uploadSpeedBytesPerSec': uploadSpeedBytesPerSec,
         'uploadLimitBytesPerSec': uploadLimitBytesPerSec,
         'audioBytes': audioBytes,
+        'createdAtMs': createdAtMs,
         'progress': progress,
         'etaSeconds': etaSeconds,
         'elapsedSeconds': elapsedSeconds,
@@ -171,6 +185,7 @@ class DownloadTask {
     int? uploadSpeedBytesPerSec,
     int? uploadLimitBytesPerSec,
     int? audioBytes,
+    int? createdAtMs,
     double? progress,
     int? etaSeconds,
     int? elapsedSeconds,
@@ -201,6 +216,7 @@ class DownloadTask {
       uploadSpeedBytesPerSec: uploadSpeedBytesPerSec ?? this.uploadSpeedBytesPerSec,
       uploadLimitBytesPerSec: uploadLimitBytesPerSec ?? this.uploadLimitBytesPerSec,
       audioBytes: audioBytes ?? this.audioBytes,
+      createdAtMs: createdAtMs ?? this.createdAtMs,
       progress: prog,
       etaSeconds: etaSeconds ?? this.etaSeconds,
       elapsedSeconds: elapsedSeconds ?? this.elapsedSeconds,

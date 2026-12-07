@@ -126,12 +126,20 @@ class GeckoPlatformView(
     private var runtime: GeckoRuntime? = null
     private var currentTitle: String = ""
     private var currentPageUrl: String = ""
+    private var lastDirectLoadUrl: String = ""
+    private var lastDirectLoadAtMs: Long = 0L
     /// Tab selection state (true while this tab is the visible tab in the browser).
     private var isTabActive: Boolean = creationParams?.get("isActive") as? Boolean ?: true
     /// App visibility state, independent from tab selection.
-    private var isAppForeground: Boolean = true
+    private var isAppForeground: Boolean = creationParams?.get("isAppForeground") as? Boolean ?: true
     private var isDesktopMode: Boolean = creationParams?.get("isDesktopMode") as? Boolean ?: false
     @Volatile private var needsSessionRecovery: Boolean = false
+    @Volatile private var surfaceDestroyedSinceResume: Boolean = false
+    @Volatile private var keptActiveAcrossPause: Boolean = false
+    /** Last effective (tabVisible && appForeground) state applied to the session. */
+    private var lastEffectiveActive: Boolean = false
+    /** Last native chrome translation target, to avoid redundant relayouts. */
+    private var lastChromeTranslationY: Float = Float.NaN
     private var guardedSurfaceView: SurfaceView? = null
 
     init {
@@ -152,6 +160,7 @@ class GeckoPlatformView(
         android.util.Log.d("NavPerf", "Session opened, tabActive=$isTabActive appForeground=$isAppForeground")
         session.setActive(effectiveActive)
         session.setPriorityHint(if (effectiveActive) GeckoSession.PRIORITY_HIGH else GeckoSession.PRIORITY_DEFAULT)
+        lastEffectiveActive = effectiveActive
 
         geckoView.isFocusable = true
         geckoView.isFocusableInTouchMode = true
@@ -188,20 +197,55 @@ class GeckoPlatformView(
         if (guardedSurfaceView === sv) return
         guardedSurfaceView = sv
         sv.holder.addCallback(object : SurfaceHolder.Callback {
-            override fun surfaceCreated(holder: SurfaceHolder) {}
-            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                android.util.Log.d("NavPerf", "SurfaceView.surfaceCreated tabActive=$isTabActive appFg=$isAppForeground destroyedBefore=$surfaceDestroyedSinceResume")
+                if (surfaceDestroyedSinceResume && isTabActive && isAppForeground && session.isOpen) {
+                    surfaceDestroyedSinceResume = false
+                    geckoView.post { forceRepaintAfterSurfaceRestore() }
+                }
+            }
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                android.util.Log.d("NavPerf", "SurfaceView.surfaceChanged ${width}x$height tabActive=$isTabActive appFg=$isAppForeground pip=${BrowserMediaCoordinator.isInPipMode}")
+                if (surfaceDestroyedSinceResume && isTabActive && isAppForeground && session.isOpen) {
+                    surfaceDestroyedSinceResume = false
+                    geckoView.post { forceRepaintAfterSurfaceRestore() }
+                }
+            }
             override fun surfaceDestroyed(holder: SurfaceHolder) {
+                android.util.Log.d("NavPerf", "SurfaceView.surfaceDestroyed tabActive=$isTabActive appFg=$isAppForeground pip=${BrowserMediaCoordinator.isInPipMode}")
+                surfaceDestroyedSinceResume = true
                 // GeckoView's own SurfaceView callback invokes setActive(false) when the
-                // Android surface is torn down on backgrounding/screen lock. Re-assert
-                // active playback immediately if background play or PiP is keeping audio alive.
+                // Android surface is torn down on backgrounding/screen lock (before onStop fires).
+                // Re-assert active playback immediately if background play is keeping media alive.
                 geckoView.post {
-                    if (!isAppForeground && isTabActive && session.isOpen && BrowserMediaCoordinator.shouldKeepSessionAliveOnPause(session)) {
+                    if (isTabActive &&
+                        session.isOpen &&
+                        BrowserMediaCoordinator.shouldKeepSessionAliveOnPause(session)
+                    ) {
+                        keptActiveAcrossPause = true
                         session.setActive(true)
                         session.setPriorityHint(GeckoSession.PRIORITY_HIGH)
                     }
                 }
             }
         })
+    }
+
+    private fun forceRepaintAfterSurfaceRestore() {
+        if (!isTabActive || !isAppForeground || !session.isOpen) return
+        if (geckoView.session !== session) {
+            attachSessionIfNeeded()
+        }
+        if (!BrowserMediaCoordinator.isInPipMode && keptActiveAcrossPause) {
+            // Re-toggle active state once on the newly created SurfaceView so Gecko's
+            // compositor commits a frame instead of leaving rootContainer's white background visible.
+            keptActiveAcrossPause = false
+            session.setActive(false)
+        }
+        session.setActive(true)
+        session.setPriorityHint(GeckoSession.PRIORITY_HIGH)
+        geckoView.invalidate()
+        geckoView.requestLayout()
     }
 
     private fun findSurfaceView(root: ViewGroup): SurfaceView? {
@@ -240,6 +284,7 @@ class GeckoPlatformView(
         )
         pullToRefresh.setOnRefreshListener { startPullToRefresh() }
         pullToRefresh.translationY = topBarOffsetPx
+        lastChromeTranslationY = topBarOffsetPx
     }
 
     /**
@@ -277,7 +322,14 @@ class GeckoPlatformView(
     }
 
     private fun updateChromeTranslation(visible: Boolean, animate: Boolean = true) {
-        val targetY = if (isContentFullScreen || !visible) 0f else topBarOffsetPx
+        val targetY = if (isContentFullScreen || BrowserMediaCoordinator.isInPipMode || !visible) 0f else topBarOffsetPx
+        if (!animate &&
+            lastChromeTranslationY == targetY &&
+            kotlin.math.abs(pullToRefresh.translationY - targetY) < 0.5f
+        ) {
+            return
+        }
+        lastChromeTranslationY = targetY
         pullToRefresh.animate().cancel()
         if (animate) {
             pullToRefresh.animate()
@@ -494,7 +546,14 @@ class GeckoPlatformView(
                     invokeFlutter("onDownloadPrompt", mapOf("url" to uri))
                     return GeckoResult.fromValue(AllowOrDeny.DENY)
                 }
-                if (ExternalAppLinkHandler.handleExternalUrl(geckoContext.findActivity(), uri) { fallback ->
+                val isDirect = uri == lastDirectLoadUrl &&
+                    (android.os.SystemClock.uptimeMillis() - lastDirectLoadAtMs) < 3000L
+                if (ExternalAppLinkHandler.handleExternalUrl(
+                        geckoContext.findActivity(),
+                        uri,
+                        currentPageUrl = currentPageUrl,
+                        isDirectLoad = isDirect
+                    ) { fallback ->
                         geckoView.post { session.loadUri(fallback) }
                     }
                 ) {
@@ -512,7 +571,11 @@ class GeckoPlatformView(
                     invokeFlutter("onDownloadPrompt", mapOf("url" to uri))
                     return null
                 }
-                if (ExternalAppLinkHandler.handleExternalUrl(geckoContext.findActivity(), uri) { fallback ->
+                if (ExternalAppLinkHandler.handleExternalUrl(
+                        geckoContext.findActivity(),
+                        uri,
+                        currentPageUrl = currentPageUrl
+                    ) { fallback ->
                         geckoView.post { session.loadUri(fallback) }
                     }
                 ) {
@@ -598,6 +661,7 @@ class GeckoPlatformView(
             }
 
             override fun onFullScreen(s: GeckoSession, fullScreen: Boolean) {
+                android.util.Log.d("NavPerf", "GeckoSession.onFullScreen fullScreen=$fullScreen pip=${BrowserMediaCoordinator.isInPipMode}")
                 isContentFullScreen = fullScreen
                 BrowserMediaCoordinator.setFullscreen(s, fullScreen)
                 if (fullScreen) finishPullToRefresh()
@@ -711,6 +775,8 @@ class GeckoPlatformView(
      */
     private fun applyActiveState() {
         val effectiveActive = isTabActive && isAppForeground
+        val wasEffectiveActive = lastEffectiveActive
+        lastEffectiveActive = effectiveActive
         android.util.Log.d("NavPerf", "applyActiveState tabActive=$isTabActive appForeground=$isAppForeground effective=$effectiveActive")
         if (effectiveActive) {
             if (needsSessionRecovery) {
@@ -721,17 +787,27 @@ class GeckoPlatformView(
                 android.util.Log.w("NavPerf", "Session is not open; skipping activation")
                 return
             }
-            if (geckoView.session !== session) {
+            val needsAttach = geckoView.session !== session
+            if (needsAttach) {
                 geckoView.setSession(session)
                 wrapPrivateAutofillDelegate()
                 attachBackgroundSurfaceGuard()
             }
+            if (!BrowserMediaCoordinator.isInPipMode && keptActiveAcrossPause && !surfaceDestroyedSinceResume) {
+                keptActiveAcrossPause = false
+                session.setActive(false)
+            }
             session.setActive(true)
             session.setPriorityHint(GeckoSession.PRIORITY_HIGH)
-            geckoView.invalidate()
-            geckoView.requestLayout()
+            // Repaint only when the view is actually becoming visible or was
+            // reattached. Doing this for every tab on app resume causes a
+            // burst of layout + surface transactions and visible jank.
+            if (!wasEffectiveActive || needsAttach) {
+                geckoView.invalidate()
+                geckoView.requestLayout()
+            }
         } else {
-            if (session.isOpen) {
+            if (session.isOpen && (wasEffectiveActive || isAppForeground)) {
                 session.setActive(false)
                 session.setPriorityHint(GeckoSession.PRIORITY_DEFAULT)
             }
@@ -744,7 +820,70 @@ class GeckoPlatformView(
     }
 
     fun applyMediaPreferences() {
-        session.settings.suspendMediaWhenInactive = !BrowserBehaviorStore.backgroundPlayEnabled
+        val suspend = !(BrowserBehaviorStore.backgroundPlayEnabled ||
+            BrowserMediaCoordinator.isInPipMode ||
+            BrowserMediaCoordinator.canEnterPip())
+        if (session.settings.suspendMediaWhenInactive != suspend) {
+            session.settings.suspendMediaWhenInactive = suspend
+        }
+    }
+
+    fun onPipModeChanged(inPip: Boolean) {
+        applyMediaPreferences()
+        pullToRefresh.isEnabled = !inPip
+        if (inPip) finishPullToRefresh()
+        updateChromeTranslation(isChromeVisible, animate = false)
+        if (!session.isOpen) return
+        if (inPip && isTabActive) {
+            keptActiveAcrossPause = true
+            session.setActive(true)
+            session.setPriorityHint(GeckoSession.PRIORITY_HIGH)
+            geckoView.invalidate()
+            geckoView.requestLayout()
+        }
+    }
+
+    fun onActivityResumed() {
+        // MainActivity.onResume can fire for permission dialogs too; only do
+        // the full resume recovery on an actual background -> foreground pass.
+        if (isAppForeground && !BrowserMediaCoordinator.isInPipMode) return
+        if (!isAppForeground) {
+            isAppForeground = true
+            BrowserMediaCoordinator.setAppForeground(geckoContext, true)
+        }
+        if (!isTabActive) return
+        applyMediaPreferences()
+        pullToRefresh.isEnabled = !BrowserMediaCoordinator.isInPipMode
+        updateChromeTranslation(isChromeVisible, animate = false)
+        // Let Flutter's own resume frame present first, then reattach/repaint
+        // Gecko on the next vsync. The old page surface still shows meanwhile.
+        lastEffectiveActive = false
+        geckoView.postOnAnimation {
+            if (isAppForeground && isTabActive) applyActiveState()
+        }
+    }
+
+    fun onActivityStopped() {
+        if (BrowserMediaCoordinator.isInPipMode) return
+        if (!isAppForeground) return
+        isAppForeground = false
+        lastEffectiveActive = false
+        if (!isTabActive || !session.isOpen) return
+        if (!BrowserMediaCoordinator.shouldKeepSessionAliveOnPause(session)) {
+            if (!BrowserBehaviorStore.backgroundPlayEnabled) {
+                BrowserMediaCoordinator.dispatchPause()
+            }
+            if (isContentFullScreen) {
+                isContentFullScreen = false
+                session.exitFullScreen()
+            }
+            session.setActive(false)
+            session.setPriorityHint(GeckoSession.PRIORITY_DEFAULT)
+        } else {
+            keptActiveAcrossPause = true
+            session.setActive(true)
+            session.setPriorityHint(GeckoSession.PRIORITY_HIGH)
+        }
     }
 
     override fun getView(): View = rootContainer
@@ -758,12 +897,26 @@ class GeckoPlatformView(
                 result.success(true)
             }
             "onPause" -> {
+                if (BrowserMediaCoordinator.isActivityResumed && !BrowserMediaCoordinator.isInPipMode) {
+                    android.util.Log.d("NavPerf", "Ignoring stale Dart onPause because Activity already resumed")
+                    result.success(true)
+                    return
+                }
+                if (!isAppForeground) {
+                    result.success(true)
+                    return
+                }
                 isAppForeground = false
+                lastEffectiveActive = false
                 BrowserMediaCoordinator.setAppForeground(geckoContext, false)
+                applyMediaPreferences()
                 val keepAlive = BrowserMediaCoordinator.shouldKeepSessionAliveOnPause(session)
                 android.util.Log.d("NavPerf", "App paused; keepAlive=$keepAlive")
                 if (session.isOpen) {
                     if (keepAlive) {
+                        keptActiveAcrossPause = true
+                        session.setActive(true)
+                        session.setPriorityHint(GeckoSession.PRIORITY_HIGH)
                         geckoView.postDelayed({
                             if (!isAppForeground && isTabActive && session.isOpen && BrowserMediaCoordinator.shouldKeepSessionAliveOnPause(session)) {
                                 session.setActive(true)
@@ -779,10 +932,7 @@ class GeckoPlatformView(
                 result.success(true)
             }
             "onResume" -> {
-                isAppForeground = true
-                BrowserMediaCoordinator.setAppForeground(geckoContext, true)
-                android.util.Log.d("NavPerf", "App resumed; restoring session")
-                applyActiveState()
+                onActivityResumed()
                 result.success(true)
             }
             "loadUrl" -> {
@@ -799,6 +949,8 @@ class GeckoPlatformView(
                     session.setPriorityHint(GeckoSession.PRIORITY_HIGH)
                 }
                 currentPageUrl = url
+                lastDirectLoadUrl = url
+                lastDirectLoadAtMs = android.os.SystemClock.uptimeMillis()
                 session.loadUri(url)
                 result.success(true)
             }

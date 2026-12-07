@@ -9,6 +9,7 @@ import '../services/download_preferences_service.dart';
 import '../services/download_service.dart';
 import '../utils/download_file_icons.dart';
 import '../utils/url_metadata_helper.dart';
+import '../../browser/utils/platform_view_rendering.dart';
 import 'download_start_dossier.dart';
 import 'download_started_toast.dart';
 
@@ -62,6 +63,7 @@ class AddDownloadDialog extends StatefulWidget {
         useSafeArea: true,
         backgroundColor: Colors.transparent,
         barrierColor: Colors.black.withValues(alpha: 0.6),
+        sheetAnimationStyle: PlatformViewRendering.overlayAnimationStyle,
         builder: (_) => AddDownloadDialog(
           initialUrl: initialUrl,
           audioUrl: audioUrl,

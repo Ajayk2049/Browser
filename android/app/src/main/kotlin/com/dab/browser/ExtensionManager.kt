@@ -39,8 +39,8 @@ class ExtensionManager(
 
         /// Broadcasts updated Background & lockscreen play preference to open pages.
         @JvmStatic
-        fun notifyBackgroundPlayChanged(enabled: Boolean) {
-            shared?.broadcastBackgroundPlayConfig(enabled)
+        fun notifyBackgroundPlayChanged(enabled: Boolean, inPip: Boolean = false) {
+            shared?.broadcastBackgroundPlayConfig(enabled, inPip)
         }
     }
 
@@ -59,10 +59,10 @@ class ExtensionManager(
         channel.setMethodCallHandler(this)
         setupPromptDelegate()
 
-        Handler(Looper.getMainLooper()).postDelayed({
+        runOnUiThread {
             ensureGoogleSearchFixer()
             ensureMediaSniffer()
-        }, 1500)
+        }
     }
 
     private fun runOnUiThread(block: () -> Unit) = Handler(Looper.getMainLooper()).post(block)
@@ -109,6 +109,7 @@ class ExtensionManager(
                 }
                 for (s in pendingSessions.toList()) bindSniffer(ext, s)
                 pendingSessions.clear()
+                broadcastBackgroundPlayConfig(BrowserMediaCoordinator.shouldKeepPageVisible(), false)
             }
         }, { err ->
             Log.w("ExtDebug", "MediaSniffer ensureBuiltIn failed (attempt $attempt): ${err?.message}")
@@ -179,7 +180,11 @@ class ExtensionManager(
                     return null
                 }
                 if (type == "getBackgroundPlayConfig") {
-                    return GeckoResult.fromValue(BrowserBehaviorStore.backgroundPlayEnabled)
+                    val cfg = org.json.JSONObject().apply {
+                        put("enabled", BrowserMediaCoordinator.shouldKeepPageVisible())
+                        put("inPip", BrowserMediaCoordinator.isInPipMode)
+                    }
+                    return GeckoResult.fromValue(cfg)
                 }
                 if (type == "error") {
                     Log.w("ExtDebug", "MediaSniffer script error: ${str("message")}")
@@ -240,17 +245,19 @@ class ExtensionManager(
             runCatching {
                 val payload = org.json.JSONObject().apply {
                     put("type", "backgroundPlayConfig")
-                    put("enabled", BrowserBehaviorStore.backgroundPlayEnabled)
+                    put("enabled", BrowserMediaCoordinator.shouldKeepPageVisible())
+                    put("inPip", BrowserMediaCoordinator.isInPipMode)
                 }
                 port.postMessage(payload)
             }
         }
     }
 
-    fun broadcastBackgroundPlayConfig(enabled: Boolean) {
+    fun broadcastBackgroundPlayConfig(enabled: Boolean, inPip: Boolean = false) {
         val payload = org.json.JSONObject().apply {
             put("type", "backgroundPlayConfig")
             put("enabled", enabled)
+            put("inPip", inPip)
         }
         backgroundPlayPorts.forEach { port ->
             runCatching { port.postMessage(payload) }.onFailure {

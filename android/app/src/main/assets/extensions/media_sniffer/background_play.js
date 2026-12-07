@@ -8,6 +8,7 @@
 
   var APP = "dab.sniffer";
   var bgPlayEnabled = false;
+  var inPipMode = false;
 
   try {
     var pageDocProto = Document.prototype.wrappedJSObject || Document.prototype;
@@ -67,30 +68,84 @@
     }
   }
 
+  function blockOrientationInPip(e) {
+    if (inPipMode && e && typeof e.stopImmediatePropagation === "function") {
+      e.stopImmediatePropagation();
+    }
+  }
+
   window.addEventListener("visibilitychange", blockWhenEnabled, true);
   window.addEventListener("webkitvisibilitychange", blockWhenEnabled, true);
   document.addEventListener("visibilitychange", blockWhenEnabled, true);
   document.addEventListener("webkitvisibilitychange", blockWhenEnabled, true);
+  window.addEventListener("orientationchange", blockOrientationInPip, true);
+  window.addEventListener("resize", blockOrientationInPip, true);
+
+  try {
+    var winProto = window.wrappedJSObject || window;
+    if (pageDocProto) {
+      var origExitFs = pageDocProto.exitFullscreen;
+      if (typeof origExitFs === "function") {
+        pageDocProto.exitFullscreen = exportFunction(function () {
+          if (inPipMode) return winProto.Promise.resolve();
+          return origExitFs.apply(this, arguments);
+        }, winProto);
+      }
+      var origWebkitExitFs = pageDocProto.webkitExitFullscreen;
+      if (typeof origWebkitExitFs === "function") {
+        pageDocProto.webkitExitFullscreen = exportFunction(function () {
+          if (inPipMode) return;
+          return origWebkitExitFs.apply(this, arguments);
+        }, winProto);
+      }
+    }
+    if (winProto.screen && winProto.screen.orientation && typeof winProto.screen.orientation.addEventListener === "function") {
+      winProto.screen.orientation.addEventListener("change", blockOrientationInPip, true);
+    }
+  } catch (e) {}
 
   function applyConfig(cfg) {
     if (typeof cfg === "boolean") {
       bgPlayEnabled = cfg;
     } else if (cfg && typeof cfg.enabled === "boolean") {
       bgPlayEnabled = cfg.enabled;
+      if (typeof cfg.inPip === "boolean") {
+        inPipMode = cfg.inPip;
+      }
     }
   }
 
-  try {
-    var initReq = browser.runtime.sendNativeMessage(APP, { type: "getBackgroundPlayConfig" });
-    if (initReq && typeof initReq.then === "function") {
-      initReq.then(applyConfig, function () {});
-    }
-  } catch (e) {}
+  var portConnected = false;
 
-  try {
-    var port = browser.runtime.connectNative(APP);
-    if (port && port.onMessage) {
-      port.onMessage.addListener(applyConfig);
+  function ensureNativePort() {
+    if (portConnected) return;
+    try {
+      var port = browser.runtime.connectNative(APP);
+      if (port && port.onMessage) {
+        portConnected = true;
+        port.onMessage.addListener(applyConfig);
+        if (port.onDisconnect) {
+          port.onDisconnect.addListener(function () { portConnected = false; });
+        }
+      }
+    } catch (e) {
+      portConnected = false;
     }
-  } catch (e) {}
+  }
+
+  function refreshConfig() {
+    ensureNativePort();
+    try {
+      var req = browser.runtime.sendNativeMessage(APP, { type: "getBackgroundPlayConfig" });
+      if (req && typeof req.then === "function") {
+        req.then(applyConfig, function () {});
+      }
+    } catch (e) {}
+  }
+
+  refreshConfig();
+  document.addEventListener("play", refreshConfig, true);
+  document.addEventListener("visibilitychange", refreshConfig, true);
+  window.addEventListener("pageshow", refreshConfig, true);
+  window.addEventListener("focus", refreshConfig, true);
 })();

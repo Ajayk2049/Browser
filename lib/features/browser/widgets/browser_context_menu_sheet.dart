@@ -4,6 +4,7 @@ import '../../../theme/tokens/app_radius.dart';
 import '../../../theme/tokens/app_spacing.dart';
 import '../../../theme/tokens/app_typography.dart';
 import '../models/browser_context_element.dart';
+import '../utils/platform_view_rendering.dart';
 
 /// Actions available when long-pressing links, images, or media in a webpage.
 enum BrowserContextAction {
@@ -40,6 +41,7 @@ class BrowserContextMenuSheet extends StatelessWidget {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      sheetAnimationStyle: PlatformViewRendering.overlayAnimationStyle,
       builder: (_) => BrowserContextMenuSheet(
         element: element,
         isPrivateMode: isPrivateMode,

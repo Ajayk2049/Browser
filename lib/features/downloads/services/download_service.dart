@@ -93,6 +93,7 @@ class DownloadService {
   DownloadTask _pendingTask(_YouTubePending p, String taskId, DownloadStatus status) => DownloadTask(
     id: taskId, url: p.url, destinationPath: p.destinationPath, segmentsCount: 1,
     totalBytes: p.estBytes, status: status, referer: p.referer,
+    createdAtMs: DateTime.now().millisecondsSinceEpoch,
   );
 
   /// Resolves fresh stream URLs in a background isolate and starts the

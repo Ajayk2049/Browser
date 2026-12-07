@@ -661,15 +661,232 @@ void main() {
       expect(find.text('No'), findsOneWidget);
     });
 
-    test('DownloadTask parses supportsRanges from the native map', () {
+    test('DownloadTask parses supportsRanges and createdAtMs from the native map', () {
       final task = DownloadTask.fromMap({
         'id': 'range-capability',
         'url': 'https://example.com/file.zip',
         'destinationPath': 'file.zip',
         'supportsRanges': false,
+        'createdAtMs': 1733550000000,
       });
       expect(task.supportsRanges, isFalse);
+      expect(task.createdAtMs, 1733550000000);
       expect(task.toMap()['supportsRanges'], isFalse);
+      expect(task.toMap()['createdAtMs'], 1733550000000);
+    });
+
+    test('buildGroupedDownloadEntries groups by date and sorts within each date', () {
+      final now = DateTime(2026, 12, 7, 12, 0);
+      final todayEarly = DateTime(2026, 12, 7, 9, 0).millisecondsSinceEpoch;
+      final todayLate = DateTime(2026, 12, 7, 11, 30).millisecondsSinceEpoch;
+      final yesterdayEarly = DateTime(2026, 12, 6, 8, 0).millisecondsSinceEpoch;
+      final yesterdayLate = DateTime(2026, 12, 6, 19, 0).millisecondsSinceEpoch;
+      final older = DateTime(2026, 12, 3, 14, 0).millisecondsSinceEpoch;
+
+      final tasks = [
+        DownloadTask(
+          id: 't1',
+          url: 'https://example.com/zebra.zip',
+          destinationPath: '/dl/zebra.zip',
+          totalBytes: 500,
+          createdAtMs: todayEarly,
+        ),
+        DownloadTask(
+          id: 't2',
+          url: 'https://example.com/alpha.zip',
+          destinationPath: '/dl/alpha.zip',
+          totalBytes: 100,
+          createdAtMs: todayLate,
+        ),
+        DownloadTask(
+          id: 'y1',
+          url: 'https://example.com/beta.iso',
+          destinationPath: '/dl/beta.iso',
+          totalBytes: 200,
+          createdAtMs: yesterdayEarly,
+        ),
+        DownloadTask(
+          id: 'y2',
+          url: 'https://example.com/aardvark.iso',
+          destinationPath: '/dl/aardvark.iso',
+          totalBytes: 900,
+          createdAtMs: yesterdayLate,
+        ),
+        DownloadTask(
+          id: 'o1',
+          url: 'https://example.com/old.pdf',
+          destinationPath: '/dl/old.pdf',
+          totalBytes: 300,
+          createdAtMs: older,
+        ),
+      ];
+
+      List<String> labels(List<DownloadListEntry> entries) => [
+            for (final e in entries)
+              if (e is DownloadDateHeader) 'H:${e.label}' else 'T:${(e as DownloadTaskEntry).task.id}',
+          ];
+
+      expect(
+        labels(buildGroupedDownloadEntries(tasks, sortBy: DownloadSortBy.date, now: now)),
+        ['H:TODAY', 'T:t2', 'T:t1', 'H:YESTERDAY', 'T:y2', 'T:y1', 'H:DEC 3, 2026', 'T:o1'],
+      );
+      expect(
+        labels(buildGroupedDownloadEntries(tasks, sortBy: DownloadSortBy.name, now: now)),
+        ['H:TODAY', 'T:t2', 'T:t1', 'H:YESTERDAY', 'T:y2', 'T:y1', 'H:DEC 3, 2026', 'T:o1'],
+      );
+      expect(
+        labels(buildGroupedDownloadEntries(tasks, sortBy: DownloadSortBy.size, now: now)),
+        ['H:TODAY', 'T:t1', 'T:t2', 'H:YESTERDAY', 'T:y2', 'T:y1', 'H:DEC 3, 2026', 'T:o1'],
+      );
+    });
+
+    testWidgets('DownloadsScreen groups by date and sorts within each date via 3-dots menu', (tester) async {
+      final now = DateTime.now();
+      final todayMorning = DateTime(now.year, now.month, now.day, 8, 0).millisecondsSinceEpoch;
+      final todayNoon = DateTime(now.year, now.month, now.day, 12, 0).millisecondsSinceEpoch;
+      final yesterday = DateTime(now.year, now.month, now.day).subtract(const Duration(hours: 4)).millisecondsSinceEpoch;
+
+      const channel = MethodChannel('com.dab/downloader');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getTasks') {
+          return [
+            {
+              'id': 'today-big',
+              'url': 'https://example.com/z_big.zip',
+              'destinationPath': '/dl/z_big.zip',
+              'totalBytes': 5000,
+              'downloadedBytes': 5000,
+              'progress': 1.0,
+              'status': 'completed',
+              'createdAtMs': todayMorning,
+            },
+            {
+              'id': 'today-small',
+              'url': 'https://example.com/a_small.zip',
+              'destinationPath': '/dl/a_small.zip',
+              'totalBytes': 1000,
+              'downloadedBytes': 1000,
+              'progress': 1.0,
+              'status': 'completed',
+              'createdAtMs': todayNoon,
+            },
+            {
+              'id': 'yesterday-file',
+              'url': 'https://example.com/yesterday.iso',
+              'destinationPath': '/dl/yesterday.iso',
+              'totalBytes': 9000,
+              'downloadedBytes': 9000,
+              'progress': 1.0,
+              'status': 'completed',
+              'createdAtMs': yesterday,
+            },
+          ];
+        }
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+      await DownloadPreferencesService.instance.setSortBy(DownloadSortBy.date);
+
+      await tester.pumpWidget(const MaterialApp(home: DownloadsScreen()));
+      await tester.pumpAndSettle();
+
+      expect(find.text('TODAY'), findsOneWidget);
+      expect(find.text('YESTERDAY'), findsOneWidget);
+      // By date (newest first): a_small (todayNoon) appears above z_big (todayMorning), both above yesterday.iso.
+      expect(tester.getTopLeft(find.text('a_small.zip')).dy, lessThan(tester.getTopLeft(find.text('z_big.zip')).dy));
+      expect(tester.getTopLeft(find.text('z_big.zip')).dy, lessThan(tester.getTopLeft(find.text('yesterday.iso')).dy));
+
+      // Switch to Sort by size from 3-dots menu: z_big (5000) moves above a_small (1000), but yesterday.iso stays under YESTERDAY.
+      await tester.tap(find.byIcon(PhosphorIcons.dotsThreeVertical));
+      await tester.pumpAndSettle();
+      expect(find.text('Sort by date'), findsOneWidget);
+      expect(find.text('Sort by name'), findsOneWidget);
+      expect(find.text('Sort by size'), findsOneWidget);
+      await tester.tap(find.text('Sort by size'));
+      await tester.pumpAndSettle();
+
+      expect(DownloadPreferencesService.instance.sortBy, DownloadSortBy.size);
+      expect(tester.getTopLeft(find.text('z_big.zip')).dy, lessThan(tester.getTopLeft(find.text('a_small.zip')).dy));
+      expect(tester.getTopLeft(find.text('a_small.zip')).dy, lessThan(tester.getTopLeft(find.text('yesterday.iso')).dy));
+
+      // Switch to Sort by name: a_small moves back above z_big within TODAY.
+      await tester.tap(find.byIcon(PhosphorIcons.dotsThreeVertical));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sort by name'));
+      await tester.pumpAndSettle();
+
+      expect(DownloadPreferencesService.instance.sortBy, DownloadSortBy.name);
+      expect(tester.getTopLeft(find.text('a_small.zip')).dy, lessThan(tester.getTopLeft(find.text('z_big.zip')).dy));
+      expect(tester.getTopLeft(find.text('z_big.zip')).dy, lessThan(tester.getTopLeft(find.text('yesterday.iso')).dy));
+
+      await DownloadPreferencesService.instance.setSortBy(DownloadSortBy.date);
+    });
+
+    testWidgets('DownloadsScreen supports long-press multi-select and bulk delete', (tester) async {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final deletedIds = <String>[];
+      const channel = MethodChannel('com.dab/downloader');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getTasks') {
+          return [
+            {
+              'id': 'dl-1',
+              'url': 'https://example.com/first.zip',
+              'destinationPath': '/dl/first.zip',
+              'totalBytes': 1024,
+              'downloadedBytes': 1024,
+              'progress': 1.0,
+              'status': 'completed',
+              'createdAtMs': now,
+            },
+            {
+              'id': 'dl-2',
+              'url': 'https://example.com/second.zip',
+              'destinationPath': '/dl/second.zip',
+              'totalBytes': 2048,
+              'downloadedBytes': 2048,
+              'progress': 1.0,
+              'status': 'completed',
+              'createdAtMs': now - 1000,
+            },
+          ];
+        }
+        if (call.method == 'deleteDownload') {
+          final args = Map<dynamic, dynamic>.from(call.arguments as Map);
+          deletedIds.add(args['taskId'] as String);
+          return true;
+        }
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
+      await tester.pumpWidget(const MaterialApp(home: DownloadsScreen()));
+      await tester.pumpAndSettle();
+
+      // Long-press enters selection mode (does not open single delete dialog).
+      await tester.longPress(find.text('first.zip'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete download?'), findsNothing);
+      expect(find.text('1 selected'), findsOneWidget);
+      expect(find.byIcon(PhosphorIcons.dotsThreeVertical), findsNothing);
+      expect(find.byIcon(PhosphorIcons.trash), findsOneWidget);
+
+      // Tap selects a second item.
+      await tester.tap(find.text('second.zip'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 selected'), findsOneWidget);
+
+      // Bulk delete deletes both tasks and exits selection mode.
+      await tester.tap(find.byIcon(PhosphorIcons.trash));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete 2 downloads?'), findsOneWidget);
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+
+      expect(deletedIds, unorderedEquals(['dl-1', 'dl-2']));
+      expect(find.text('first.zip'), findsNothing);
+      expect(find.text('second.zip'), findsNothing);
+      expect(find.byIcon(PhosphorIcons.dotsThreeVertical), findsOneWidget);
     });
   });
 }

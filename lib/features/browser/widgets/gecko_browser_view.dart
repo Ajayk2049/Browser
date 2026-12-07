@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import '../../settings/services/appearance_settings_service.dart';
 import '../models/browser_context_element.dart';
+import '../utils/platform_view_rendering.dart';
 
 /// Controller for interacting with native Mozilla GeckoView.
 class GeckoBrowserController {
@@ -147,13 +148,17 @@ class GeckoBrowserView extends StatefulWidget {
   State<GeckoBrowserView> createState() => _GeckoBrowserViewState();
 }
 
-class _GeckoBrowserViewState extends State<GeckoBrowserView> with WidgetsBindingObserver {
+class _GeckoBrowserViewState extends State<GeckoBrowserView> {
   MethodChannel? _channel;
+
+  static bool _readAppForeground() {
+    final state = WidgetsBinding.instance.lifecycleState;
+    return state == null || state == AppLifecycleState.resumed;
+  }
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     AppearanceSettingsService.onFontSizeFactorChanged = (factor) {
       widget.controller.setFontSizeFactor(factor);
     };
@@ -164,17 +169,6 @@ class _GeckoBrowserViewState extends State<GeckoBrowserView> with WidgetsBinding
     super.didUpdateWidget(oldWidget);
     if (oldWidget.isActive != widget.isActive) {
       widget.controller.setActive(widget.isActive);
-    }
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    // App visibility is independent from tab visibility: tell the native view
-    // when the whole app is backgrounded rather than marking the tab inactive.
-    if (state == AppLifecycleState.resumed) {
-      widget.controller.onResume();
-    } else if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
-      widget.controller.onPause();
     }
   }
 
@@ -257,7 +251,6 @@ class _GeckoBrowserViewState extends State<GeckoBrowserView> with WidgetsBinding
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _channel?.setMethodCallHandler(null);
     widget.controller._detach();
     super.dispose();
@@ -276,6 +269,7 @@ class _GeckoBrowserViewState extends State<GeckoBrowserView> with WidgetsBinding
       'fontSizeFactor': AppearanceSettingsService.instance.fontSizeFactor,
       'isPrivate': widget.isPrivate,
       'isActive': widget.isActive,
+      'isAppForeground': _readAppForeground(),
       'isDesktopMode': widget.isDesktopMode,
       // Native pull-to-refresh styling (the gesture is handled inside the
       // Android view because it owns all touch events on the web page).
@@ -296,17 +290,30 @@ class _GeckoBrowserViewState extends State<GeckoBrowserView> with WidgetsBinding
         );
       },
       onCreatePlatformView: (params) {
-        return PlatformViewsService.initExpensiveAndroidView(
-          id: params.id,
-          viewType: viewType,
-          layoutDirection: TextDirection.ltr,
-          creationParams: creationParams,
-          creationParamsCodec: const StandardMessageCodec(),
-          onFocus: () {
-            FocusManager.instance.primaryFocus?.unfocus();
-            params.onFocusChanged(true);
-          },
-        )
+        final controller = PlatformViewRendering.useHcpp
+            ? PlatformViewsService.initHybridAndroidView(
+                id: params.id,
+                viewType: viewType,
+                layoutDirection: TextDirection.ltr,
+                creationParams: creationParams,
+                creationParamsCodec: const StandardMessageCodec(),
+                onFocus: () {
+                  FocusManager.instance.primaryFocus?.unfocus();
+                  params.onFocusChanged(true);
+                },
+              )
+            : PlatformViewsService.initExpensiveAndroidView(
+                id: params.id,
+                viewType: viewType,
+                layoutDirection: TextDirection.ltr,
+                creationParams: creationParams,
+                creationParamsCodec: const StandardMessageCodec(),
+                onFocus: () {
+                  FocusManager.instance.primaryFocus?.unfocus();
+                  params.onFocusChanged(true);
+                },
+              );
+        return controller
           ..addOnPlatformViewCreatedListener((id) {
             params.onPlatformViewCreated(id);
             _onPlatformViewCreated(id);

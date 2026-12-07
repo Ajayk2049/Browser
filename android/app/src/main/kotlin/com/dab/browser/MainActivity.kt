@@ -111,8 +111,7 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
                 "startDownload" -> {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    if (!hasNotificationPermission()) {
                         ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
                     }
                     ensureDownloadServiceBound()
@@ -351,6 +350,27 @@ class MainActivity : FlutterActivity() {
                         result.success(status)
                     }
                 }
+                "getMediaPermissionsStatus" -> {
+                    result.success(
+                        mapOf(
+                            "notifications" to hasNotificationPermission()
+                        )
+                    )
+                }
+                "requestNotificationPermission" -> {
+                    if (hasNotificationPermission()) {
+                        result.success(true)
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        requestRuntimePermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS)) { granted ->
+                            result.success(granted)
+                        }
+                    } else {
+                        result.success(true)
+                    }
+                }
+                "openNotificationSettings" -> {
+                    result.success(openNotificationSettings())
+                }
                 else -> result.notImplemented()
             }
         }
@@ -389,6 +409,26 @@ class MainActivity : FlutterActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
+    override fun onResume() {
+        super.onResume()
+        Log.d("NavPerf", "MainActivity.onResume")
+        BrowserMediaCoordinator.onActivityResumed()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        Log.d("NavPerf", "MainActivity.onPause")
+        BrowserMediaCoordinator.onActivityPaused()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        Log.d("NavPerf", "MainActivity.onStop changingCfg=$isChangingConfigurations")
+        if (!isChangingConfigurations) {
+            BrowserMediaCoordinator.onActivityStopped()
+        }
+    }
+
     override fun onDestroy() {
         if (isBound) { unbindService(connection); isBound = false }
         downloaderChannel = null
@@ -397,33 +437,31 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && BrowserMediaCoordinator.canEnterPip()) {
-            try {
-                val builder = android.app.PictureInPictureParams.Builder()
-                val ratio = BrowserMediaCoordinator.pipAspectRatio()
-                if (ratio != null && ratio.first > 0 && ratio.second > 0) {
-                    val raw = ratio.first.toDouble() / ratio.second.toDouble()
-                    val rational = when {
-                        raw > 2.39 -> android.util.Rational(239, 100)
-                        raw < 0.42 -> android.util.Rational(42, 100)
-                        else -> android.util.Rational(ratio.first, ratio.second)
-                    }
-                    builder.setAspectRatio(rational)
-                }
-                enterPictureInPictureMode(builder.build())
-            } catch (_: Exception) {}
-        }
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        runCatching { GeckoRuntimeProvider.get(this).configurationChanged(newConfig) }
     }
 
-    override fun onPictureInPictureModeChanged(
-        isInPictureInPictureMode: Boolean,
-        newConfig: android.content.res.Configuration
-    ) {
-        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        BrowserMediaCoordinator.isInPipMode = isInPictureInPictureMode
-        downloaderChannel?.invokeMethod("onPipModeChanged", isInPictureInPictureMode)
+    private fun hasNotificationPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    private fun openNotificationSettings(): Boolean {
+        return try {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                }
+            } else {
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+            }
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

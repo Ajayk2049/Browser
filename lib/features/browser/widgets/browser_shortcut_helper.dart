@@ -5,6 +5,7 @@ import '../models/browser_tab.dart';
 import '../models/home_content_item.dart';
 import '../services/bookmarks_service.dart';
 import '../services/quick_links_service.dart';
+import '../utils/platform_view_rendering.dart';
 import 'add_quick_link_dialog.dart';
 import 'browser_tabs_sheet.dart';
 import 'browser_toast.dart';
@@ -42,6 +43,7 @@ class BrowserShortcutHelper {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      sheetAnimationStyle: PlatformViewRendering.overlayAnimationStyle,
       builder: (_) => MediaGrabberSheet(items: items, previews: previews),
     );
   }
@@ -73,32 +75,24 @@ class BrowserShortcutHelper {
     BuildContext context, {
     required List<BrowserTabInfo> normalTabs,
     required List<BrowserTabInfo> privateTabs,
-    List<RecentlyClosedTab> recentlyClosedTabs = const [],
     int initialSegment = 0,
     required void Function(String id, bool isPrivate) onSelect,
     required void Function(String id, bool isPrivate) onClose,
     required void Function(bool isPrivate) onNewTab,
-    ValueChanged<RecentlyClosedTab>? onReopenClosed,
   }) {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      sheetAnimationStyle: PlatformViewRendering.overlayAnimationStyle,
       builder: (sCtx) => StatefulBuilder(
         builder: (ctx, setSheetState) => BrowserTabsSheet(
           normalTabs: normalTabs,
           privateTabs: privateTabs,
-          recentlyClosedTabs: recentlyClosedTabs,
           initialSegment: initialSegment,
           onSelect: (id, isPrivate) { onSelect(id, isPrivate); Navigator.of(sCtx).pop(); },
           onClose: (id, isPrivate) { onClose(id, isPrivate); setSheetState(() {}); },
           onNewTab: (isPrivate) { onNewTab(isPrivate); Navigator.of(sCtx).pop(); },
-          onReopenClosed: onReopenClosed == null
-              ? null
-              : (tab) {
-                  Navigator.of(sCtx).pop();
-                  onReopenClosed(tab);
-                },
         ),
       ),
     );

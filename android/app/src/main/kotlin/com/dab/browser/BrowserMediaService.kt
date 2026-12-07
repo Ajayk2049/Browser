@@ -32,6 +32,7 @@ class BrowserMediaService : Service() {
 
     private var mediaSession: MediaSession? = null
     private lateinit var notificationManager: NotificationManager
+    private var lastMetadataKey: String = ""
 
     override fun onCreate() {
         super.onCreate()
@@ -49,17 +50,19 @@ class BrowserMediaService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        val action = intent?.action
+        when (action) {
             ACTION_PLAY -> BrowserMediaCoordinator.dispatchPlay()
             ACTION_PAUSE -> BrowserMediaCoordinator.dispatchPause()
             ACTION_STOP -> {
                 BrowserMediaCoordinator.dispatchStop()
+                renderNotification(forceForeground = true)
                 stopForegroundCompat(remove = true)
                 stopSelf()
                 return START_NOT_STICKY
             }
         }
-        renderNotification()
+        renderNotification(forceForeground = action == ACTION_PLAY)
         return START_NOT_STICKY
     }
 
@@ -75,9 +78,13 @@ class BrowserMediaService : Service() {
         super.onDestroy()
     }
 
-    private fun renderNotification() {
+    private fun renderNotification(forceForeground: Boolean = false) {
         val snap = BrowserMediaCoordinator.snapshot()
         if (!snap.hasActiveMedia) {
+            if (forceForeground) {
+                val fallback = buildFallbackForegroundNotification()
+                startForegroundCompat(fallback)
+            }
             stopForegroundCompat(remove = true)
             stopSelf()
             return
@@ -92,16 +99,20 @@ class BrowserMediaService : Service() {
         val displayArtist = if (snap.isPrivate) "Dab Browser" else snap.artist.ifBlank { "Dab Browser" }
         val displayArt: Bitmap? = if (snap.isPrivate) null else snap.artwork
 
-        val metaBuilder = MediaMetadata.Builder()
-            .putString(MediaMetadata.METADATA_KEY_TITLE, displayTitle)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, displayArtist)
-        if (snap.durationMs > 0L) {
-            metaBuilder.putLong(MediaMetadata.METADATA_KEY_DURATION, snap.durationMs)
+        val metaKey = "$displayTitle|$displayArtist|${snap.durationMs}|${System.identityHashCode(displayArt)}"
+        if (metaKey != lastMetadataKey) {
+            lastMetadataKey = metaKey
+            val metaBuilder = MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE, displayTitle)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, displayArtist)
+            if (snap.durationMs > 0L) {
+                metaBuilder.putLong(MediaMetadata.METADATA_KEY_DURATION, snap.durationMs)
+            }
+            if (displayArt != null) {
+                metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, displayArt)
+            }
+            session.setMetadata(metaBuilder.build())
         }
-        if (displayArt != null) {
-            metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, displayArt)
-        }
-        session.setMetadata(metaBuilder.build())
 
         val playbackActions = PlaybackState.ACTION_PLAY or
             PlaybackState.ACTION_PAUSE or
@@ -167,13 +178,9 @@ class BrowserMediaService : Service() {
             }
             .build()
 
-        if (snap.isPlaying) {
+        if (snap.isPlaying || forceForeground) {
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-                } else {
-                    startForeground(NOTIF_ID, notification)
-                }
+                startForegroundCompat(notification)
             } catch (_: Exception) {
                 notificationManager.notify(NOTIF_ID, notification)
             }
@@ -183,14 +190,36 @@ class BrowserMediaService : Service() {
         }
     }
 
+    private fun startForegroundCompat(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
+    }
+
+    private fun buildFallbackForegroundNotification(): Notification {
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        return builder
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Media Playback")
+            .setContentText("Dab Browser")
+            .build()
+    }
+
     private fun servicePendingIntent(action: String, code: Int): PendingIntent {
         val intent = Intent(this, BrowserMediaService::class.java).apply { this.action = action }
-        return PendingIntent.getService(
-            this,
-            code,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            PendingIntent.getForegroundService(this, code, intent, flags)
+        } else {
+            PendingIntent.getService(this, code, intent, flags)
+        }
     }
 
     private fun stopForegroundCompat(remove: Boolean) {
