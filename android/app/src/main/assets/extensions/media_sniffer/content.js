@@ -143,18 +143,21 @@
   function scanDomMedia() {
     if (isSearchPage) return;
     try {
-      var totalVideos = document.querySelectorAll("video").length;
-      var nodes = document.querySelectorAll("video, audio, source");
-      for (var i = 0; i < nodes.length; i++) {
-        var el = nodes[i];
-        var tag = (el.tagName || "").toUpperCase();
-        var parentTag = el.parentElement ? (el.parentElement.tagName || "").toUpperCase() : "";
-        var isAudio = tag === "AUDIO" || parentTag === "AUDIO";
-        var mime = el.getAttribute("type") || "";
-        var candidates = [el.currentSrc, el.src, el.getAttribute("src")];
-        for (var j = 0; j < candidates.length; j++) {
-          var u = resolveHttpUrl(candidates[j]);
-          if (u) emitGeneric(u, isAudio ? "audio" : "video", mime, isPreviewMedia(el, u, isAudio, totalVideos));
+      var hasMediaEl = document.getElementsByTagName("video").length > 0 || document.getElementsByTagName("audio").length > 0;
+      if (hasMediaEl) {
+        var totalVideos = document.getElementsByTagName("video").length;
+        var nodes = document.querySelectorAll("video, audio, source");
+        for (var i = 0; i < nodes.length; i++) {
+          var el = nodes[i];
+          var tag = (el.tagName || "").toUpperCase();
+          var parentTag = el.parentElement ? (el.parentElement.tagName || "").toUpperCase() : "";
+          var isAudio = tag === "AUDIO" || parentTag === "AUDIO";
+          var mime = el.getAttribute("type") || "";
+          var candidates = [el.currentSrc, el.src, el.getAttribute("src")];
+          for (var j = 0; j < candidates.length; j++) {
+            var u = resolveHttpUrl(candidates[j]);
+            if (u) emitGeneric(u, isAudio ? "audio" : "video", mime, isPreviewMedia(el, u, isAudio, totalVideos));
+          }
         }
       }
       var meta = document.querySelector('meta[property="og:video"], meta[property="og:video:url"], meta[property="og:video:secure_url"]');
@@ -178,8 +181,6 @@
       if (u) emitGeneric(u, isAudio ? "audio" : "video", mime, isPreviewMedia(el, u, isAudio, totalVideos));
     }
   }
-
-  send({ type: "hello", from: "content", hasWebRequest: true, hasOnBeforeRequest: true });
 
   if (isYtHost) {
     scanYouTube();

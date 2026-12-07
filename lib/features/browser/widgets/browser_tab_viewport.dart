@@ -23,6 +23,8 @@ class BrowserTabViewport extends StatelessWidget {
   final ValueChanged<String>? onSearchSelectedText;
   final ValueChanged<bool>? onFullScreen;
   final ValueChanged<bool>? onChromeVisibilityChanged;
+  final ValueChanged<double?>? onLoadingProgressChanged;
+  final VoidCallback? onNavigationSettled;
   final Future<AppLinkPromptDecision?> Function(AppLinkPromptRequest request)? onAppLinkPrompt;
   final VoidCallback onSync;
 
@@ -38,6 +40,8 @@ class BrowserTabViewport extends StatelessWidget {
     this.onSearchSelectedText,
     this.onFullScreen,
     this.onChromeVisibilityChanged,
+    this.onLoadingProgressChanged,
+    this.onNavigationSettled,
     this.onAppLinkPrompt,
     required this.onSync,
   });
@@ -54,25 +58,31 @@ class BrowserTabViewport extends StatelessWidget {
         isDesktopMode: tab.isDesktopMode,
         onPageStarted: (url) {
           tab..url = url..isLoading = true..error = null..pageError = null;
-          if (isActive) onUrlChanged(url);
+          if (isActive) {
+            onLoadingProgressChanged?.call(0.05);
+            onUrlChanged(url);
+          }
         },
         onPageFinished: (ok) {
           tab.isLoading = false;
           if (ok && tab.url.isNotEmpty && !tab.isHome && !tab.isPrivate) {
             HistoryService.instance.recordVisit(url: tab.url, title: tab.title);
+            onNavigationSettled?.call();
           }
-          if (isActive) onSync();
+          if (isActive) onLoadingProgressChanged?.call(null);
         },
         onProgressChanged: (p) {
           final newProgress = p / 100.0;
-          final shouldSync = (newProgress - tab.progress).abs() >= 0.1 || newProgress >= 1.0;
+          final shouldNotify = (newProgress - tab.progress).abs() >= 0.05 || newProgress >= 1.0;
           tab.progress = newProgress;
-          if (isActive && shouldSync) onSync();
+          if (isActive && shouldNotify && tab.isLoading) {
+            onLoadingProgressChanged?.call(newProgress.clamp(0.05, 1.0));
+          }
         },
         onTitleChanged: (title) {
           if (title.isNotEmpty) {
             tab.title = title;
-            if (isActive) onSync();
+            if (!tab.isPrivate && !tab.isHome) onNavigationSettled?.call();
           }
         },
         onLocationChanged: (url) {
@@ -81,6 +91,8 @@ class BrowserTabViewport extends StatelessWidget {
           if (isActive) {
             onUrlChanged(url);
             if (UrlHelper.isDownloadable(url)) onDownloadPrompt(url);
+          } else if (!tab.isPrivate && !tab.isHome) {
+            onNavigationSettled?.call();
           }
         },
         onDownloadPrompt: (url) {

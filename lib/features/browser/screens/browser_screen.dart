@@ -59,7 +59,10 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   /// unchanged. Page progress/title/media events then cost one small chrome
   /// rebuild instead of rebuilding every mounted GeckoView.
   final Map<String, _CachedTabView> _tabViewCache = {};
+  final ValueNotifier<double?> _loadProgressNotifier = ValueNotifier<double?>(null);
+  final ValueNotifier<int> _mediaVersionNotifier = ValueNotifier<int>(0);
   Timer? _mediaSyncTimer;
+  Timer? _persistTabsTimer;
   bool _isPrivateMode = false, _isFindInPageVisible = false, _isFullScreen = false, _isAppFullScreen = false;
   bool _isChromeVisible = true, _isAddressBarFocused = false, _isTabsSheetOpen = false;
   bool _isMenuOpen = false;
@@ -178,25 +181,39 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     });
   }
 
-  void _persistTabs() => TabPersistenceService.instance.saveSession(
-        [
-          for (final t in _normalTabs)
-            if (!t.isHome)
-              TabPersistenceRecord(
-                id: t.id,
-                url: t.url,
-                title: t.title,
-                lastAccessedAtMs: t.lastAccessedAtMs,
-              ),
-        ],
-        activeTabUrl: _isPrivateMode || _activeTab.isHome ? null : _activeTab.url,
-      );
+  void _persistTabs() {
+    _persistTabsTimer?.cancel();
+    TabPersistenceService.instance.saveSession(
+      [
+        for (final t in _normalTabs)
+          if (!t.isHome)
+            TabPersistenceRecord(
+              id: t.id,
+              url: t.url,
+              title: t.title,
+              lastAccessedAtMs: t.lastAccessedAtMs,
+            ),
+      ],
+      activeTabUrl: _isPrivateMode || _activeTab.isHome ? null : _activeTab.url,
+    );
+  }
+
+  void _schedulePersistTabs() {
+    if (_isPrivateMode) return;
+    _persistTabsTimer?.cancel();
+    _persistTabsTimer = Timer(const Duration(milliseconds: 150), () {
+      if (mounted && !_isPrivateMode) _persistTabs();
+    });
+  }
   void _notifyPrivateCount() => _channel.invokeMethod('updatePrivateNotification', {'count': _privateTabs.length});
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _mediaSyncTimer?.cancel();
+    _persistTabsTimer?.cancel();
+    _loadProgressNotifier.dispose();
+    _mediaVersionNotifier.dispose();
     _fullscreenSub?.cancel();
     if (_isFullScreen || _isAppFullScreen) {
       unawaited(_setSystemImmersive(false));
@@ -217,6 +234,11 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     // black, chrome-less window with hidden system bars. Exit it while the
     // session is still around so the resume path can restore normal UI.
     final keepFullscreen = BrowserBehaviorSettingsService.instance.backgroundPlayEnabled;
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      if (!_isPrivateMode) _persistTabs();
+    }
     if ((state == AppLifecycleState.paused || state == AppLifecycleState.hidden) && _isMenuOpen) {
       _closeMenu();
     }
@@ -353,7 +375,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     if (!mounted) return;
     _mediaSyncTimer?.cancel();
     _mediaSyncTimer = Timer(const Duration(milliseconds: 50), () {
-      if (mounted) setState(() {});
+      if (mounted) _mediaVersionNotifier.value++;
     });
   }
 
@@ -445,6 +467,10 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     if (!_isPrivateMode) _persistTabs();
   }
 
+  void _syncLoadProgress() {
+    _loadProgressNotifier.value = _activeTab.isLoading ? _activeTab.progress.clamp(0.05, 1.0) : null;
+  }
+
   void _loadHome() {
     _lastCheckedVideoId = null;
     setState(() {
@@ -452,6 +478,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       _urlController.text = ''; _detectedMedia.clear();
       if (!_isPrivateMode) _persistTabs();
     });
+    _syncLoadProgress();
     _setChromeVisible(true);
   }
 
@@ -470,6 +497,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       _urlController.text = _activeTab.isHome ? '' : _activeTab.url;
       _detectedMedia..clear()..addAll(_activeTab.isHome ? const [] : MediaSnifferService.instance.buildGenericItemsForPage(_activeTab.url, pageTitle: _activeTab.title));
     });
+    _syncLoadProgress();
     if (oldTab.id != _activeTab.id) {
       if (!oldTab.isHome) oldTab.controller.setActive(false);
       if (!_activeTab.isHome) _activeTab.controller.setActive(true);
@@ -489,6 +517,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       final existingHome = pool.cast<BrowserTabSession?>().firstWhere((t) => t?.isHome ?? false, orElse: () => null);
       _activeTabId = (existingHome ?? _createTab(_homeUrl, priv)).id; _urlController.text = ''; _detectedMedia.clear();
     });
+    _syncLoadProgress();
     if (oldTab.id != _activeTab.id && !oldTab.isHome) oldTab.controller.setActive(false);
     _setChromeVisible(true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -509,6 +538,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       _urlController.text = url;
       _detectedMedia.clear();
     });
+    _syncLoadProgress();
     if (oldTab.id != _activeTab.id && !oldTab.isHome) oldTab.controller.setActive(false);
     _setChromeVisible(true);
     if (!priv) _persistTabs();
@@ -610,6 +640,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       _urlController.text = _activeTab.isHome ? '' : _activeTab.url; _detectedMedia.clear();
       if (!priv) _persistTabs();
     });
+    _syncLoadProgress();
     _pruneTabViewCache();
     if (!_activeTab.isHome) _activeTab.controller.setActive(true);
     _setChromeVisible(true);
@@ -781,25 +812,36 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     _scheduleMediaSync();
   }
   void _onUrlUpdated(String u) {
-    setState(() => _urlController.text = u);
+    final prevBookmarked = BookmarksService.instance.isBookmarked(_urlController.text);
+    final nextBookmarked = BookmarksService.instance.isBookmarked(u);
+    final wasYt = YoutubeGrabberService.extractVideoId(_urlController.text) != null;
+    _urlController.text = u;
+    if (!_isPrivateMode && u.isNotEmpty && u != _homeUrl && u != 'about:blank') {
+      _activeTab.url = u;
+      _activeTab.lastAccessedAtMs = DateTime.now().millisecondsSinceEpoch;
+      _schedulePersistTabs();
+    }
     final vid = YoutubeGrabberService.extractVideoId(u);
+    if (prevBookmarked != nextBookmarked || wasYt != (vid != null)) {
+      if (mounted) setState(() {});
+    }
     // Same video (YouTube re-writes the query string on SPA navigation):
     // keep the streams we already resolved instead of clearing + re-probing.
     if (vid != null && vid == _lastCheckedVideoId) return;
     _lastCheckedVideoId = vid;
     if (vid == null) {
       final generic = MediaSnifferService.instance.buildGenericItemsForPage(u, pageTitle: _activeTab.title);
-      setState(() => _detectedMedia..clear()..addAll(generic));
+      _detectedMedia..clear()..addAll(generic);
+      _mediaVersionNotifier.value++;
       return;
     }
     final cached = YoutubeGrabberService.instance.getCachedStreams(u);
     final sniffed = MediaSnifferService.instance.buildItems(vid, _activeTab.title.isNotEmpty ? _activeTab.title : u);
-    setState(() {
-      _detectedMedia
-        ..clear()
-        ..addAll(sniffed)
-        ..addAll(cached ?? const []);
-    });
+    _detectedMedia
+      ..clear()
+      ..addAll(sniffed)
+      ..addAll(cached ?? const []);
+    _mediaVersionNotifier.value++;
   }
   bool get _isDetecting => _isDetectingMedia && _detectingVideoId == YoutubeGrabberService.extractVideoId(_activeTab.url);
   Future<void> _checkYouTube(String u) async {
@@ -932,14 +974,21 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                   children: [for (final tab in _activeTabs) _cachedTabView(tab, keyboardOpen: keyboardOpen)],
                 ),
               ),
-              if (!hideChrome && !_activeTab.isHome && (_detectedMedia.isNotEmpty || YoutubeGrabberService.extractVideoId(_activeTab.url) != null))
-                FloatingMediaGrabberButton(
-                  count: _detectedMedia.length,
-                  loading: _isDetecting,
-                  forceVisible: YoutubeGrabberService.extractVideoId(_activeTab.url) != null,
-                  chromeAnimation: keyboardOpen ? null : _chromeAnimation,
-                  bottomBarHeight: _bottomBarHeight,
-                  onTap: _openMediaGrabber,
+              if (!hideChrome && !_activeTab.isHome)
+                ValueListenableBuilder<int>(
+                  valueListenable: _mediaVersionNotifier,
+                  builder: (context, _, __) {
+                    final hasYtVid = YoutubeGrabberService.extractVideoId(_activeTab.url) != null;
+                    if (_detectedMedia.isEmpty && !hasYtVid) return const SizedBox.shrink();
+                    return FloatingMediaGrabberButton(
+                      count: _detectedMedia.length,
+                      loading: _isDetecting,
+                      forceVisible: hasYtVid,
+                      chromeAnimation: keyboardOpen ? null : _chromeAnimation,
+                      bottomBarHeight: _bottomBarHeight,
+                      onTap: _openMediaGrabber,
+                    );
+                  },
                 ),
               if (!hideChrome)
                 Positioned(
@@ -958,30 +1007,37 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                       },
                       child: ColoredBox(
                         color: barBgColor,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            BrowserAddressBar(
-                              controller: _urlController, focusNode: _urlFocusNode, onSubmitted: _handleSubmit, isBookmarked: !_activeTab.isHome && isCurrentBookmarked,
-                              onToggleBookmark: _activeTab.isHome ? null : _toggleBookmark, onOpenPageInfo: _openPageSecurity,
-                              onReload: () { if (!_activeTab.isHome) { setState(() => _activeTab.pageError = null); _activeTab.controller.reload(); } }, isLoading: _activeTab.isLoading,
-                              selectedEngine: _selectedEngine, onEngineChanged: (e) => SearchEngineSettingsService.instance.updateSettings((c) => c.copyWith(defaultEngine: e)),
-                              isHome: _activeTab.isHome, isPrivate: _isPrivateMode,
-                              onFocusChanged: (focused) {
-                                _isAddressBarFocused = focused;
-                                if (focused) _setChromeVisible(true);
-                              },
-                            ),
-                            if (_activeTab.isLoading)
-                              RepaintBoundary(
-                                child: LinearProgressIndicator(
-                                  value: _activeTab.progress.clamp(0.05, 1.0),
-                                  minHeight: 2,
-                                  color: colorScheme.primary,
-                                  backgroundColor: colorScheme.surfaceContainerHighest,
+                        child: ValueListenableBuilder<double?>(
+                          valueListenable: _loadProgressNotifier,
+                          builder: (context, loadProgress, _) {
+                            final isLoading = loadProgress != null || _activeTab.isLoading;
+                            final barValue = (loadProgress ?? (_activeTab.isLoading ? _activeTab.progress : 0.0)).clamp(0.05, 1.0);
+                            return Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                BrowserAddressBar(
+                                  controller: _urlController, focusNode: _urlFocusNode, onSubmitted: _handleSubmit, isBookmarked: !_activeTab.isHome && isCurrentBookmarked,
+                                  onToggleBookmark: _activeTab.isHome ? null : _toggleBookmark, onOpenPageInfo: _openPageSecurity,
+                                  onReload: () { if (!_activeTab.isHome) { setState(() => _activeTab.pageError = null); _activeTab.controller.reload(); } }, isLoading: isLoading,
+                                  selectedEngine: _selectedEngine, onEngineChanged: (e) => SearchEngineSettingsService.instance.updateSettings((c) => c.copyWith(defaultEngine: e)),
+                                  isHome: _activeTab.isHome, isPrivate: _isPrivateMode,
+                                  onFocusChanged: (focused) {
+                                    _isAddressBarFocused = focused;
+                                    if (focused) _setChromeVisible(true);
+                                  },
                                 ),
-                              ),
-                          ],
+                                if (isLoading)
+                                  RepaintBoundary(
+                                    child: LinearProgressIndicator(
+                                      value: barValue,
+                                      minHeight: 2,
+                                      color: colorScheme.primary,
+                                      backgroundColor: colorScheme.surfaceContainerHighest,
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
                         ),
                       ),
                     ),
@@ -1122,6 +1178,8 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
           },
           onFullScreen: _setFullScreen,
           onChromeVisibilityChanged: _setChromeVisible,
+          onLoadingProgressChanged: (progress) => _loadProgressNotifier.value = progress,
+          onNavigationSettled: _schedulePersistTabs,
           onAppLinkPrompt: _showAppLinkPrompt,
           onSync: () {
             if (_activeTab.pageError != null) _setChromeVisible(true);

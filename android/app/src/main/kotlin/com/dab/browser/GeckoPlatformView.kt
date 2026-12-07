@@ -510,11 +510,6 @@ class GeckoPlatformView(
                 return out
             }
         }
-        session.contentBlockingDelegate = object : ContentBlocking.Delegate {
-            override fun onContentBlocked(s: GeckoSession, event: ContentBlocking.BlockEvent) {
-                android.util.Log.d("ExtDebug", "Blocked content: uri=${event.uri}")
-            }
-        }
         session.scrollDelegate = object : GeckoSession.ScrollDelegate {
             override fun onScrollChanged(s: GeckoSession, scrollX: Int, scrollY: Int) {
                 // Drives pull-to-refresh gating: a pull only starts at the top.
@@ -802,6 +797,7 @@ class GeckoPlatformView(
         val effectiveActive = isTabActive && isAppForeground
         val wasEffectiveActive = lastEffectiveActive
         lastEffectiveActive = effectiveActive
+        applyMediaPreferences()
         android.util.Log.d("NavPerf", "applyActiveState tabActive=$isTabActive appForeground=$isAppForeground effective=$effectiveActive")
         if (effectiveActive) {
             if (needsSessionRecovery) {
@@ -845,7 +841,9 @@ class GeckoPlatformView(
     }
 
     fun applyMediaPreferences() {
-        val suspend = !(BrowserBehaviorStore.backgroundPlayEnabled ||
+        val allowBackgroundMedia = BrowserBehaviorStore.backgroundPlayEnabled &&
+            (isTabActive || BrowserMediaCoordinator.shouldKeepSessionAliveOnPause(session))
+        val suspend = !(allowBackgroundMedia ||
             BrowserMediaCoordinator.isInPipMode ||
             BrowserMediaCoordinator.canEnterPip())
         if (session.settings.suspendMediaWhenInactive != suspend) {

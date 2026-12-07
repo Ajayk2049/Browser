@@ -31,7 +31,7 @@
   const PREVIEW_URL_RE = /(\/previews?\/|\/thumbs?\/|\/thumbnails?\/|\/trailers?\/|\/teasers?\/|\/mediabook\/|[?&_/](?:preview|trailer|teaser|mediabook|thumb)=|[_.-](?:preview|trailer|teaser|thumb|hover|mediabook)\.(?:mp4|webm|m4v)$)/i;
 
   function log() {
-    try { console.log.apply(console, ["[SNIFF]"].concat(Array.prototype.slice.call(arguments))); } catch (e) {}
+    // Kept silent in production/hot paths to avoid console bridge overhead on heavy pages.
   }
 
   function send(payload) {
@@ -78,14 +78,15 @@
   }
 
   // --- Universal 1DM+-style request header + response sniffer ---
-  function headerMap(list) {
-    const out = {};
-    if (!Array.isArray(list)) return out;
+  function findHeaderValue(list, targetLower) {
+    if (!Array.isArray(list)) return "";
     for (let i = 0; i < list.length; i++) {
       const h = list[i];
-      if (h && h.name && typeof h.value === "string") out[h.name.toLowerCase()] = h.value;
+      if (h && h.name && typeof h.value === "string" && h.name.toLowerCase() === targetLower) {
+        return h.value;
+      }
     }
-    return out;
+    return "";
   }
 
   function parseFilename(cd, url) {
@@ -122,8 +123,27 @@
     return -1;
   }
 
+  function headerMap(list) {
+    const out = {};
+    if (!Array.isArray(list)) return out;
+    for (let i = 0; i < list.length; i++) {
+      const h = list[i];
+      if (h && h.name && typeof h.value === "string") out[h.name.toLowerCase()] = h.value;
+    }
+    return out;
+  }
+
   function cleanPath(url) {
-    try { return new URL(url).pathname.toLowerCase(); } catch (e) { return url.split("?")[0].split("#")[0].toLowerCase(); }
+    const q = url.indexOf("?");
+    const h = url.indexOf("#");
+    const cut = (q >= 0 && h >= 0) ? Math.min(q, h) : (q >= 0 ? q : h);
+    const base = cut === -1 ? url : url.slice(0, cut);
+    const schemeEnd = base.indexOf("://");
+    if (schemeEnd !== -1) {
+      const slash = base.indexOf("/", schemeEnd + 3);
+      return (slash === -1 ? "" : base.slice(slash)).toLowerCase();
+    }
+    return base.toLowerCase();
   }
 
   function stripQuery(url) {
@@ -156,8 +176,18 @@
 
   function onBeforeSendHeaders(details) {
     try {
+      const m = details.method;
+      if (m === "OPTIONS" || m === "HEAD") return {};
       const url = details.url || "";
       if (!url.startsWith("http") || url.indexOf("googlevideo.com") !== -1) return {};
+      if (AD_HOST_RE.test(url)) return {};
+      const path = cleanPath(url);
+      if (NON_MEDIA_EXT_RE.test(path)) return {};
+      if (details.type === "main_frame" &&
+          !VIDEO_EXT_RE.test(path) && !AUDIO_EXT_RE.test(path) &&
+          !path.endsWith(".m3u8") && !path.endsWith(".mpd")) {
+        return {};
+      }
       const hm = headerMap(details.requestHeaders);
       const captured = {};
       if (hm["cookie"]) captured["Cookie"] = hm["cookie"];
@@ -178,24 +208,24 @@
   }
 
   async function onHeadersReceived(details) {
-    const hdrs = details && details.requestId ? (reqHeaders.get(details.requestId) || {}) : {};
-    if (details && details.requestId) reqHeaders.delete(details.requestId);
+    const reqId = details && details.requestId ? details.requestId : "";
+    const hdrs = reqId ? (reqHeaders.get(reqId) || {}) : {};
+    if (reqId) reqHeaders.delete(reqId);
 
     try {
+      const m = details.method;
+      if (m === "OPTIONS" || m === "HEAD") return;
+      if (details.statusCode < 200 || details.statusCode >= 400) return;
+      const rType = (details.type || "").toLowerCase();
+      if (IGNORE_TYPES.has(rType)) return;
       const url = details.url || "";
       if (!url.startsWith("http")) return;
       if (url.indexOf("googlevideo.com") !== -1 || url.indexOf("/videoplayback") !== -1) return;
-      if (details.statusCode < 200 || details.statusCode >= 400) return;
       if (AD_HOST_RE.test(url)) return;
 
-      const rType = (details.type || "").toLowerCase();
-      if (IGNORE_TYPES.has(rType)) return;
-
-      const hm = headerMap(details.responseHeaders);
-      const mimeFull = (hm["content-type"] || "").toLowerCase();
-      const mime = mimeFull.split(";")[0].trim();
-      const cd = hm["content-disposition"] || "";
-
+      const mimeFull = findHeaderValue(details.responseHeaders, "content-type").toLowerCase();
+      const semi = mimeFull.indexOf(";");
+      const mime = (semi === -1 ? mimeFull : mimeFull.slice(0, semi)).trim();
       if (isIgnoredMime(mime)) return;
 
       if ((rType === "main_frame" || rType === "sub_frame") &&
@@ -206,11 +236,16 @@
       }
 
       const path = cleanPath(url);
+      const cd = findHeaderValue(details.responseHeaders, "content-disposition");
       const filename = parseFilename(cd, url);
       const lowerName = filename.toLowerCase();
       if (NON_MEDIA_EXT_RE.test(path) || NON_MEDIA_EXT_RE.test(lowerName)) return;
 
-      const totalBytes = parseTotalSize(details.statusCode, hm["content-range"] || "", hm["content-length"] || "");
+      const totalBytes = parseTotalSize(
+        details.statusCode,
+        findHeaderValue(details.responseHeaders, "content-range"),
+        findHeaderValue(details.responseHeaders, "content-length")
+      );
       const topAncestorUrl = (Array.isArray(details.frameAncestors) && details.frameAncestors.length > 0)
         ? (details.frameAncestors[details.frameAncestors.length - 1].url || "")
         : "";
