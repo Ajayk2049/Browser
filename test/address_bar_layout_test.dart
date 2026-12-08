@@ -67,8 +67,10 @@ void main() {
     expect(find.text('Default search engine'), findsOneWidget);
 
     // Later sections live below the fold in a lazy list.
-    await tester.scrollUntilVisible(find.text('Privacy & security'), 200);
-    expect(find.text('Privacy & security'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('ABOUT'), 200);
+    expect(find.text('ABOUT'), findsOneWidget);
+    expect(find.text('Dab Browser'), findsOneWidget);
+    expect(find.text('Version 1.2.0 (Build 418)'), findsNothing);
   });
 
   testWidgets('address bar aligns left on focus and selects all on webpage',

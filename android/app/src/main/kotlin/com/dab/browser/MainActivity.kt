@@ -318,6 +318,37 @@ class MainActivity : FlutterActivity() {
                 "getAutofillStatus" -> {
                     result.success(getAutofillStatus())
                 }
+                "getAppVersionInfo" -> {
+                    result.success(getAppVersionInfo())
+                }
+                "canInstallUpdates" -> {
+                    result.success(AppUpdateInstaller.canRequestPackageInstalls(this))
+                }
+                "openInstallUnknownAppsSettings" -> {
+                    result.success(AppUpdateInstaller.openUnknownAppSourcesSettings(this))
+                }
+                "installUpdateApk" -> {
+                    val path = call.argument<String>("filePath") ?: ""
+                    val expectedSha256 = call.argument<String?>("sha256")
+                    val file = java.io.File(path)
+                    if (!file.exists() || file.length() <= 0L) {
+                        result.success("FILE_NOT_FOUND")
+                    } else if (!AppUpdateInstaller.canRequestPackageInstalls(this)) {
+                        result.success("NEEDS_PERMISSION")
+                    } else {
+                        CoroutineScope(Dispatchers.IO).launch {
+                            val ok = AppUpdateInstaller.verifySha256(file, expectedSha256)
+                            withContext(Dispatchers.Main) {
+                                if (!ok) {
+                                    runCatching { file.delete() }
+                                    result.success("SHA256_MISMATCH")
+                                } else {
+                                    result.success(AppUpdateInstaller.launchInstaller(this@MainActivity, file))
+                                }
+                            }
+                        }
+                    }
+                }
                 "openAutofillSettings" -> {
                     result.success(openAutofillSettings())
                 }
@@ -520,6 +551,31 @@ class MainActivity : FlutterActivity() {
                 .setContentText("$count open • Touch to close and erase data").setOngoing(true).setContentIntent(pi).build()
             nm.notify(9002, notif)
         } else nm.cancel(9002)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getAppVersionInfo(): Map<String, Any> {
+        return try {
+            val info = packageManager.getPackageInfo(packageName, 0)
+            val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.longVersionCode
+            } else {
+                info.versionCode.toLong()
+            }
+            mapOf(
+                "versionName" to (info.versionName ?: ""),
+                "versionCode" to code,
+                "packageName" to packageName,
+                "supportedAbis" to Build.SUPPORTED_ABIS.toList()
+            )
+        } catch (_: Exception) {
+            mapOf(
+                "versionName" to "",
+                "versionCode" to 0L,
+                "packageName" to packageName,
+                "supportedAbis" to Build.SUPPORTED_ABIS.toList()
+            )
+        }
     }
 
     private fun getAutofillStatus(): Map<String, Any> {

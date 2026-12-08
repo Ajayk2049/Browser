@@ -34,7 +34,7 @@ class BrowserBehaviorSettingsService extends ChangeNotifier {
   bool _backgroundPlayEnabled = false;
   bool _mediaControlsEnabled = true;
   bool _notificationsGranted = true;
-  bool _isInitialized = false;
+  Future<void>? _initFuture;
 
   AppLinksMode get appLinksMode => _appLinksMode;
   bool get backgroundPlayEnabled => _backgroundPlayEnabled;
@@ -42,9 +42,9 @@ class BrowserBehaviorSettingsService extends ChangeNotifier {
   bool get pipEnabled => false;
   bool get notificationsGranted => _notificationsGranted;
 
-  Future<void> init() async {
-    if (_isInitialized) return;
-    _isInitialized = true;
+  Future<void> init() => _initFuture ??= _performInit();
+
+  Future<void> _performInit() async {
     try {
       final content = await StoragePersistenceHelper.readData(_fileName);
       if (content != null && content.trim().isNotEmpty) {
@@ -122,7 +122,7 @@ class BrowserBehaviorSettingsService extends ChangeNotifier {
     if (backgroundPlayEnabled != null) _backgroundPlayEnabled = backgroundPlayEnabled;
     if (mediaControlsEnabled != null) _mediaControlsEnabled = mediaControlsEnabled;
     if (notificationsGranted != null) _notificationsGranted = notificationsGranted;
-    _isInitialized = true;
+    _initFuture = Future<void>.value();
     notifyListeners();
   }
 

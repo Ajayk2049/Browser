@@ -78,13 +78,13 @@ class TabSettingsService extends ChangeNotifier {
 
   static const String _fileName = 'tab_settings.json';
   TabSettingsModel _settings = const TabSettingsModel();
-  bool _isInitialized = false;
+  Future<void>? _initFuture;
 
   TabSettingsModel get settings => _settings;
 
-  Future<void> init() async {
-    if (_isInitialized) return;
-    _isInitialized = true;
+  Future<void> init() => _initFuture ??= _performInit();
+
+  Future<void> _performInit() async {
     try {
       final content = await StoragePersistenceHelper.readData(_fileName);
       if (content != null && content.trim().isNotEmpty) {

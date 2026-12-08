@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../services/download_preferences_service.dart';
 import '../services/download_service.dart';
+import '../utils/direct_download_starter.dart';
 import '../utils/download_file_icons.dart';
 import '../utils/url_metadata_helper.dart';
 import '../../browser/utils/platform_view_rendering.dart';
@@ -56,29 +57,53 @@ class AddDownloadDialog extends StatefulWidget {
     String? mediaType,
     Map<String, String>? headers,
     VoidCallback? onViewDownloads,
-  }) =>
-      showModalBottomSheet<bool>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        backgroundColor: Colors.transparent,
-        barrierColor: Colors.black.withValues(alpha: 0.6),
-        sheetAnimationStyle: PlatformViewRendering.overlayAnimationStyle,
-        builder: (_) => AddDownloadDialog(
-          initialUrl: initialUrl,
-          audioUrl: audioUrl,
-          audioBytes: audioBytes,
-          suggestedFileName: suggestedFileName,
-          totalBytes: totalBytes,
-          referer: referer,
-          videoId: videoId,
-          videoItag: videoItag,
-          audioItag: audioItag,
-          mediaType: mediaType,
-          headers: headers,
-          onViewDownloads: onViewDownloads,
-        ),
+  }) async {
+    final prefs = DownloadPreferencesService.instance;
+    if (!prefs.isInitialized) {
+      await prefs.init();
+      if (!context.mounted) return null;
+    }
+    final trimmedUrl = initialUrl?.trim() ?? '';
+    if (trimmedUrl.isNotEmpty && !prefs.confirmBeforeDownload) {
+      return DirectDownloadStarter.start(
+        context,
+        url: trimmedUrl,
+        audioUrl: audioUrl,
+        audioBytes: audioBytes,
+        suggestedFileName: suggestedFileName,
+        totalBytes: totalBytes,
+        referer: referer,
+        videoId: videoId,
+        videoItag: videoItag,
+        audioItag: audioItag,
+        mediaType: mediaType,
+        headers: headers,
+        onViewDownloads: onViewDownloads,
       );
+    }
+    return showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.6),
+      sheetAnimationStyle: PlatformViewRendering.overlayAnimationStyle,
+      builder: (_) => AddDownloadDialog(
+        initialUrl: initialUrl,
+        audioUrl: audioUrl,
+        audioBytes: audioBytes,
+        suggestedFileName: suggestedFileName,
+        totalBytes: totalBytes,
+        referer: referer,
+        videoId: videoId,
+        videoItag: videoItag,
+        audioItag: audioItag,
+        mediaType: mediaType,
+        headers: headers,
+        onViewDownloads: onViewDownloads,
+      ),
+    );
+  }
 
   @override
   State<AddDownloadDialog> createState() => _AddDownloadDialogState();

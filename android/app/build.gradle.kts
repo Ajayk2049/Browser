@@ -1,3 +1,6 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -23,9 +26,44 @@ android {
         versionName = flutter.versionName
     }
 
+    val keystoreProperties = Properties()
+    val keystorePropertiesFile = rootProject.file("key.properties")
+    if (keystorePropertiesFile.exists()) {
+        FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
+    }
+
+    val envStorePath = System.getenv("DAB_KEYSTORE_PATH")?.trim().orEmpty()
+    val propStorePath = (keystoreProperties.getProperty("storeFile") ?: "").trim()
+    val chosenStorePath = envStorePath.ifEmpty { propStorePath }
+    val resolvedKeystoreFile = if (chosenStorePath.isNotEmpty()) {
+        file(chosenStorePath).let { if (it.exists()) it else rootProject.file(chosenStorePath) }
+    } else {
+        null
+    }
+    val hasReleaseSigning = resolvedKeystoreFile != null && resolvedKeystoreFile.exists()
+
+    signingConfigs {
+        create("release") {
+            if (hasReleaseSigning) {
+                storeFile = resolvedKeystoreFile
+                storePassword = System.getenv("DAB_KEYSTORE_PASSWORD")
+                    ?: keystoreProperties.getProperty("storePassword")
+                keyAlias = System.getenv("DAB_KEY_ALIAS")
+                    ?: keystoreProperties.getProperty("keyAlias")
+                keyPassword = System.getenv("DAB_KEY_PASSWORD")
+                    ?: keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                println("[WARN] Release keystore not configured (android/key.properties missing); using debug signing.")
+                signingConfigs.getByName("debug")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

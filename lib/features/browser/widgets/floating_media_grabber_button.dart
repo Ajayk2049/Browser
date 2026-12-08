@@ -11,6 +11,9 @@ class FloatingMediaGrabberButton extends StatelessWidget {
   final Animation<double>? chromeAnimation;
   final double bottomBarHeight;
   final VoidCallback onTap;
+  final Listenable? refreshListenable;
+  final int Function()? countBuilder;
+  final bool Function()? forceVisibleBuilder;
 
   const FloatingMediaGrabberButton({
     super.key,
@@ -20,12 +23,43 @@ class FloatingMediaGrabberButton extends StatelessWidget {
     this.forceVisible = false,
     this.chromeAnimation,
     this.bottomBarHeight = 65.0,
+    this.refreshListenable,
+    this.countBuilder,
+    this.forceVisibleBuilder,
   });
 
   @override
   Widget build(BuildContext context) {
+    if (refreshListenable != null) {
+      return Positioned(
+        right: 16,
+        bottom: 16,
+        child: ListenableBuilder(
+          listenable: refreshListenable!,
+          builder: (context, _) => _buildAnimatedContent(
+            context,
+            activeCount: countBuilder?.call() ?? count,
+            activeForceVisible: forceVisibleBuilder?.call() ?? forceVisible,
+          ),
+        ),
+      );
+    }
+    final content = _buildAnimatedContent(
+      context,
+      activeCount: count,
+      activeForceVisible: forceVisible,
+    );
+    if (content is SizedBox) return content;
+    return Positioned(right: 16, bottom: 16, child: content);
+  }
+
+  Widget _buildAnimatedContent(
+    BuildContext context, {
+    required int activeCount,
+    required bool activeForceVisible,
+  }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isVisible = forceVisible || count > 0 || loading;
+    final isVisible = activeForceVisible || activeCount > 0 || loading;
 
     final bg = isDark ? const Color(0xFF161B26) : Colors.white;
     final border = isDark ? const Color(0xFF272E3F) : const Color(0xFFE2E8F0);
@@ -57,7 +91,7 @@ class FloatingMediaGrabberButton extends StatelessWidget {
                     size: 20,
                     color: iconColor,
                   ),
-                  if (loading || count > 0) const SizedBox(width: 8),
+                  if (loading || activeCount > 0) const SizedBox(width: 8),
                   if (loading)
                     Text(
                       'Finding streams…',
@@ -68,7 +102,7 @@ class FloatingMediaGrabberButton extends StatelessWidget {
                         color: iconColor,
                       ),
                     )
-                  else if (count > 0)
+                  else if (activeCount > 0)
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                       decoration: BoxDecoration(
@@ -76,7 +110,7 @@ class FloatingMediaGrabberButton extends StatelessWidget {
                         borderRadius: BorderRadius.circular(AppRadius.pill),
                       ),
                       child: Text(
-                        count > 9 ? '9+' : '$count',
+                        activeCount > 9 ? '9+' : '$activeCount',
                         style: TextStyle(
                           fontFamily: 'Inter',
                           fontSize: 11,
@@ -91,19 +125,15 @@ class FloatingMediaGrabberButton extends StatelessWidget {
           ),
         ),
       );
-    return Positioned(
-      right: 16,
-      bottom: 16,
-      child: chromeAnimation == null
-          ? pill
-          : AnimatedBuilder(
-              animation: chromeAnimation!,
-              builder: (_, child) => Transform.translate(
-                offset: Offset(0, -bottomBarHeight * chromeAnimation!.value),
-                child: child,
-              ),
-              child: pill,
+    return chromeAnimation == null
+        ? pill
+        : AnimatedBuilder(
+            animation: chromeAnimation!,
+            builder: (_, child) => Transform.translate(
+              offset: Offset(0, -bottomBarHeight * chromeAnimation!.value),
+              child: child,
             ),
-    );
+            child: pill,
+          );
   }
 }

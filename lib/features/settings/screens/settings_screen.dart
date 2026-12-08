@@ -3,12 +3,15 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../browser/widgets/browser_toast.dart';
+import '../../downloads/services/download_preferences_service.dart';
 import '../models/settings_search_entry.dart';
+import '../services/app_version_service.dart';
 import '../services/appearance_settings_service.dart';
 import '../services/browser_behavior_settings_service.dart';
 import '../services/tab_settings_service.dart';
 import '../widgets/settings_app_bar.dart';
 import '../widgets/settings_group_card.dart';
+import 'app_update_screen.dart';
 
 /// Redesigned Settings screen matching Figma mockups (Light 426 / Dark 319).
 /// Complies with rules.md §13, §29.2 (< 300 lines).
@@ -27,12 +30,18 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   bool _autofillSupported = true;
   bool _autofillEnabled = false;
   String _autofillServiceName = '';
+  AppVersionInfo? _versionInfo;
+  bool _isCheckingVersion = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _versionInfo = AppVersionService.instance.latestInfo;
     _refreshAutofillStatus();
+    if (_versionInfo?.updateAvailable != true) {
+      _loadVersionInfo();
+    }
   }
 
   @override
@@ -61,6 +70,74 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     } catch (_) {}
   }
 
+  AppVersionInfo? get _resolvedVersionInfo => AppVersionService.instance.latestInfo ?? _versionInfo;
+
+  Future<void> _loadVersionInfo({bool forceRefresh = false, bool announce = false}) async {
+    if (_isCheckingVersion) return;
+    setState(() => _isCheckingVersion = true);
+    final info = await AppVersionService.instance.load(
+      forceRefresh: forceRefresh,
+      onInstalled: (installed) {
+        if (!mounted) return;
+        setState(() => _versionInfo = installed);
+      },
+    );
+    if (!mounted) return;
+    setState(() {
+      _versionInfo = info;
+      _isCheckingVersion = false;
+    });
+    if (!announce) return;
+    if (info.versionName.isEmpty) {
+      _showNotice(context, "Couldn't read this app's installed version.");
+    } else if (info.latestCheckFailed) {
+      _showNotice(context, "Couldn't check for updates. You're on ${info.shortInstalledLabel}.");
+    } else if (info.updateAvailable) {
+      await _openUpdatePage(info);
+    } else {
+      _showNotice(context, 'Dab Browser is up to date • ${info.shortLatestLabel}');
+    }
+  }
+
+  Future<void> _openUpdatePage(AppVersionInfo info) async {
+    final fallbackUrl = GoRouter.maybeOf(context) != null
+        ? await context.push<String>('/settings/update', extra: info)
+        : await Navigator.of(context).push<String>(
+            MaterialPageRoute(builder: (_) => AppUpdateScreen(initialInfo: info)),
+          );
+    if (mounted && fallbackUrl != null && fallbackUrl.isNotEmpty) {
+      context.pop(fallbackUrl);
+    }
+  }
+
+  void _onAboutRowTap() {
+    final info = _resolvedVersionInfo;
+    if (info != null && info.updateAvailable && !_isCheckingVersion) {
+      _openUpdatePage(info);
+      return;
+    }
+    _loadVersionInfo(forceRefresh: true, announce: true);
+  }
+
+  String get _aboutSubtitle =>
+      _resolvedVersionInfo?.shortInstalledLabel ?? 'Reading installed version…';
+
+  Widget? _buildAboutBadge(bool isDark) {
+    final info = _resolvedVersionInfo;
+    final checking = _isCheckingVersion || AppVersionService.instance.isChecking;
+    if (info == null || (checking && !info.updateAvailable)) {
+      return _buildBadge('Checking…', isDark);
+    }
+    if (info.versionName.isEmpty || info.latestVersion == null) return null;
+    if (info.updateAvailable) {
+      return GestureDetector(
+        onTap: () => _openUpdatePage(info),
+        child: _buildBadge('Update available', isDark, isUpdateAvailable: true),
+      );
+    }
+    return _buildBadge('Latest ${info.latestVersion}', isDark);
+  }
+
   Future<void> _openAutofillSettings() async {
     try {
       await _channel.invokeMethod('openAutofillSettings');
@@ -84,6 +161,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     final appearanceService = AppearanceSettingsService.instance;
     final behaviorService = BrowserBehaviorSettingsService.instance;
     final tabSettingsService = TabSettingsService.instance;
+    final downloadPrefs = DownloadPreferencesService.instance;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final scaffoldBg = isDark ? const Color(0xFF0C0E14) : const Color(0xFFF8FAFC);
     const headerColor = Color(0xFF64748B);
@@ -103,7 +181,13 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         }),
       ),
       body: ListenableBuilder(
-        listenable: Listenable.merge([appearanceService, behaviorService, tabSettingsService]),
+        listenable: Listenable.merge([
+          appearanceService,
+          behaviorService,
+          tabSettingsService,
+          downloadPrefs,
+          AppVersionService.instance,
+        ]),
         builder: (context, _) {
           if (_isSearching && _searchQuery.trim().isNotEmpty) {
             return _buildSearchResults(
@@ -143,6 +227,23 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     trailing: _buildChevron(isDark),
                     onTap: () => context.push('/settings/search-engine'),
                   ),
+                ],
+              ),
+
+              // 2. CONTROLS
+              const SizedBox(height: 20.0),
+              _buildSectionHeader('CONTROLS', headerColor),
+              SettingsGroupCard(
+                items: [
+                  SettingsRowItem(
+                    icon: PhosphorIcons.downloadSimple,
+                    title: 'Downloads',
+                    subtitle: downloadPrefs.confirmBeforeDownload
+                        ? 'Ask before downloading'
+                        : 'Start downloads automatically',
+                    trailing: _buildChevron(isDark),
+                    onTap: () => context.push('/settings/downloads'),
+                  ),
                   SettingsRowItem(
                     icon: PhosphorIcons.arrowSquareOut,
                     title: 'App links',
@@ -160,7 +261,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 ],
               ),
 
-              // 2. APPEARANCE
+              // 3. APPEARANCE
               const SizedBox(height: 20.0),
               _buildSectionHeader('APPEARANCE', headerColor),
               SettingsGroupCard(
@@ -225,9 +326,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   SettingsRowItem(
                     customLeading: _buildDabIconBox(isDark),
                     title: 'Dab Browser',
-                    subtitle: 'Version 1.2.0 (Build 418)',
-                    trailing: _buildBadge('Latest', isDark),
-                    onTap: () => _showNotice(context, 'Dab Browser is up to date'),
+                    subtitle: _aboutSubtitle,
+                    trailing: _buildAboutBadge(isDark),
+                    onTap: _onAboutRowTap,
                   ),
                   const SettingsRowItem(
                     icon: PhosphorIcons.user,
@@ -302,15 +403,21 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         ],
       );
 
-  Widget _buildBadge(String label, bool isDark) {
-    final bg = isDark ? const Color(0xFF1E2433) : const Color(0xFFF1F5F9);
-    final border = isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1);
-    final textCol = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+  Widget _buildBadge(String label, bool isDark, {bool isUpdateAvailable = false}) {
+    final bg = isUpdateAvailable
+        ? (isDark ? const Color(0xFF064E3B) : const Color(0xFFDCFCE7))
+        : (isDark ? const Color(0xFF1E2433) : const Color(0xFFF1F5F9));
+    final border = isUpdateAvailable
+        ? (isDark ? const Color(0xFF10B981) : const Color(0xFF86EFAC))
+        : (isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1));
+    final textCol = isUpdateAvailable
+        ? (isDark ? const Color(0xFF6EE7B7) : const Color(0xFF15803D))
+        : (isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B));
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 3.0),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6.0), border: Border.all(color: border, width: 1.0)),
-      child: Text(label, style: TextStyle(fontFamily: 'Inter', fontSize: 11.0, fontWeight: FontWeight.w500, color: textCol)),
+      child: Text(label, style: TextStyle(fontFamily: 'Inter', fontSize: 11.0, fontWeight: isUpdateAvailable ? FontWeight.w600 : FontWeight.w500, color: textCol)),
     );
   }
 
@@ -357,7 +464,20 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         ),
       ),
       SettingsSearchEntry(
-        section: 'Browsing',
+        section: 'Controls',
+        keywords: const ['download', 'confirmation', 'popup', 'auto start', 'segments', 'concurrent'],
+        row: SettingsRowItem(
+          icon: PhosphorIcons.downloadSimple,
+          title: 'Downloads',
+          subtitle: DownloadPreferencesService.instance.confirmBeforeDownload
+              ? 'Ask before downloading'
+              : 'Start downloads automatically',
+          trailing: _buildChevron(isDark),
+          onTap: () => context.push('/settings/downloads'),
+        ),
+      ),
+      SettingsSearchEntry(
+        section: 'Controls',
         keywords: const ['external apps', 'intent', 'ask before opening', 'open in app', 'keep in browser'],
         row: SettingsRowItem(
           icon: PhosphorIcons.arrowSquareOut,
@@ -368,7 +488,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         ),
       ),
       SettingsSearchEntry(
-        section: 'Browsing',
+        section: 'Controls',
         keywords: const ['background play', 'lockscreen', 'notification controls', 'audio', 'video'],
         row: SettingsRowItem(
           icon: PhosphorIcons.playCircle,
@@ -431,6 +551,17 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           subtitle: 'Erase history, cache, cookies & tokens',
           trailing: _buildChevron(isDark),
           onTap: () => context.push('/settings/clear-data'),
+        ),
+      ),
+      SettingsSearchEntry(
+        section: 'About',
+        keywords: const ['about', 'update', 'version', 'build', 'github', 'check for updates'],
+        row: SettingsRowItem(
+          customLeading: _buildDabIconBox(isDark),
+          title: 'Dab Browser',
+          subtitle: _aboutSubtitle,
+          trailing: _buildAboutBadge(isDark),
+          onTap: _onAboutRowTap,
         ),
       ),
     ];

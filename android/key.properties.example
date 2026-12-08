@@ -1,0 +1,6 @@
+# Copy this file to android/key.properties (never commit android/key.properties or *.jks)
+storePassword=CHANGE_ME_STORE_PASSWORD
+keyPassword=CHANGE_ME_KEY_PASSWORD
+keyAlias=dab
+# Path relative to android/ (e.g. dab-release.jks) or an absolute path
+storeFile=dab-release.jks

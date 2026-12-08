@@ -38,6 +38,11 @@ brain/
 *.g.dart
 *.freezed.dart
 
+# Android signing secrets
+*.jks
+*.keystore
+**/key.properties
+
 # Symbolication related
 app.*.symbols
 

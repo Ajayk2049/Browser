@@ -134,13 +134,13 @@ class HomepageSettingsService extends ChangeNotifier {
 
   static const String _fileName = 'homepage_settings.json';
   HomepageSettingsModel _settings = const HomepageSettingsModel();
-  bool _isInitialized = false;
+  Future<void>? _initFuture;
 
   HomepageSettingsModel get settings => _settings;
 
-  Future<void> init() async {
-    if (_isInitialized) return;
-    _isInitialized = true;
+  Future<void> init() => _initFuture ??= _performInit();
+
+  Future<void> _performInit() async {
     try {
       final content = await StoragePersistenceHelper.readData(_fileName);
       if (content != null && content.trim().isNotEmpty) {

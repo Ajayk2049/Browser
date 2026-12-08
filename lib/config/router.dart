@@ -100,6 +100,11 @@ final appRouter = GoRouter(
       builder: (context, state) => const MediaPlaybackSettingsScreen(),
     ),
     GoRoute(
+      path: '/settings/downloads',
+      name: 'downloads_settings',
+      builder: (context, state) => const DownloadsSettingsScreen(),
+    ),
+    GoRoute(
       path: '/settings/extensions',
       name: 'extensions_settings',
       builder: (context, state) => const ExtensionsScreen(),
@@ -118,6 +123,14 @@ final appRouter = GoRouter(
       path: '/settings/clear-data',
       name: 'clear_data_settings',
       builder: (context, state) => const ClearBrowsingDataScreen(),
+    ),
+    GoRoute(
+      path: '/settings/update',
+      name: 'app_update',
+      builder: (context, state) => AppUpdateScreen(
+        initialInfo:
+            state.extra is AppVersionInfo ? state.extra as AppVersionInfo : null,
+      ),
     ),
   ],
 );

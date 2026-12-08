@@ -4,6 +4,9 @@
 -dontwarn java.beans.**
 -dontwarn javax.annotation.**
 
+# App native classes & lifecycle reflection
+-keep class com.dab.browser.** { *; }
+
 # GeckoView keep rules
 -keep class org.mozilla.geckoview.** { *; }
 -keep interface org.mozilla.geckoview.** { *; }

@@ -36,11 +36,14 @@ class DownloadPreferencesService extends ChangeNotifier {
   int _parts = defaultParts;
   int _maxConcurrent = defaultMaxConcurrent;
   DownloadSortBy _sortBy = DownloadSortBy.date;
+  bool _confirmBeforeDownload = false;
   bool _isInitialized = false;
 
   int get parts => _parts;
   int get maxConcurrent => _maxConcurrent;
   DownloadSortBy get sortBy => _sortBy;
+  bool get confirmBeforeDownload => _confirmBeforeDownload;
+  bool get isInitialized => _isInitialized;
   String get maxConcurrentLabel => _maxConcurrent > maxFiniteConcurrent ? 'Unlimited' : '$_maxConcurrent';
 
   Future<void> init() async {
@@ -59,6 +62,7 @@ class DownloadPreferencesService extends ChangeNotifier {
         _maxConcurrent = storedConcurrent.clamp(minMaxConcurrent, maxMaxConcurrent);
       }
       _sortBy = DownloadSortBy.fromKey(decoded['sortBy'] as String?);
+      _confirmBeforeDownload = decoded['confirmBeforeDownload'] as bool? ?? false;
       notifyListeners();
     } catch (e) {
       debugPrint('DownloadPreferencesService.init error: $e');
@@ -88,6 +92,13 @@ class DownloadPreferencesService extends ChangeNotifier {
     unawaited(_persist());
   }
 
+  Future<void> setConfirmBeforeDownload(bool value) async {
+    if (value == _confirmBeforeDownload) return;
+    _confirmBeforeDownload = value;
+    notifyListeners();
+    unawaited(_persist());
+  }
+
   Future<void> _persist() async {
     try {
       await StoragePersistenceHelper.writeData(
@@ -96,6 +107,7 @@ class DownloadPreferencesService extends ChangeNotifier {
           'parts': _parts,
           'maxConcurrent': _maxConcurrent,
           'sortBy': _sortBy.name,
+          'confirmBeforeDownload': _confirmBeforeDownload,
         }),
       );
     } catch (e) {

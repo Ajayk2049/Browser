@@ -164,6 +164,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
               : restoredTabs.last;
           // Drop the initial blank placeholder home tab so restored tabs remain the session.
           _normalTabs.removeWhere((t) => t.isHome && t.id == _activeTabId);
+          if (_normalTabs.isEmpty) _createTab();
           target.lastAccessedAtMs = DateTime.now().millisecondsSinceEpoch;
           _activeTabId = target.id;
           _urlController.text = target.url;
@@ -975,20 +976,16 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                 ),
               ),
               if (!hideChrome && !_activeTab.isHome)
-                ValueListenableBuilder<int>(
-                  valueListenable: _mediaVersionNotifier,
-                  builder: (context, _, __) {
-                    final hasYtVid = YoutubeGrabberService.extractVideoId(_activeTab.url) != null;
-                    if (_detectedMedia.isEmpty && !hasYtVid) return const SizedBox.shrink();
-                    return FloatingMediaGrabberButton(
-                      count: _detectedMedia.length,
-                      loading: _isDetecting,
-                      forceVisible: hasYtVid,
-                      chromeAnimation: keyboardOpen ? null : _chromeAnimation,
-                      bottomBarHeight: _bottomBarHeight,
-                      onTap: _openMediaGrabber,
-                    );
-                  },
+                FloatingMediaGrabberButton(
+                  count: _detectedMedia.length,
+                  loading: _isDetecting,
+                  forceVisible: YoutubeGrabberService.extractVideoId(_activeTab.url) != null,
+                  chromeAnimation: keyboardOpen ? null : _chromeAnimation,
+                  bottomBarHeight: _bottomBarHeight,
+                  refreshListenable: _mediaVersionNotifier,
+                  countBuilder: () => _detectedMedia.length,
+                  forceVisibleBuilder: () => YoutubeGrabberService.extractVideoId(_activeTab.url) != null,
+                  onTap: _openMediaGrabber,
                 ),
               if (!hideChrome)
                 Positioned(
