@@ -135,12 +135,8 @@ object BrowserMediaCoordinator {
             ExtensionManager.notifyBackgroundPlayChanged(shouldKeepPageVisible(), false)
             syncServiceState(force = true)
             refreshPipStateIfChanged()
-            GeckoRuntimeProvider.flushDeferredPauseIfNeeded()
         }
     }
-
-    fun shouldSuppressRuntimePause(): Boolean =
-        BrowserBehaviorStore.backgroundPlayEnabled && hasActiveMedia
 
     fun shouldKeepPageVisible(): Boolean =
         BrowserBehaviorStore.backgroundPlayEnabled
@@ -151,9 +147,6 @@ object BrowserMediaCoordinator {
             ExtensionManager.notifyBackgroundPlayChanged(shouldKeepPageVisible(), false)
             syncServiceState(force = true)
             refreshPipStateIfChanged()
-            if (!isAppForeground && !shouldSuppressRuntimePause()) {
-                GeckoRuntimeProvider.flushDeferredPauseIfNeeded()
-            }
         }
     }
 
@@ -197,7 +190,6 @@ object BrowserMediaCoordinator {
     fun dispatchPlay() {
         mainHandler.post {
             if (BrowserBehaviorStore.backgroundPlayEnabled) {
-                GeckoRuntimeProvider.resumeForBackgroundMedia()
                 activeGeckoSession?.let { s ->
                     if (s.isOpen) {
                         s.setActive(true)
@@ -337,9 +329,6 @@ object BrowserMediaCoordinator {
         videoWidth = 0
         videoHeight = 0
         syncServiceState(force = true)
-        if (!isAppForeground) {
-            GeckoRuntimeProvider.flushDeferredPauseIfNeeded()
-        }
     }
 
     private fun syncServiceState(force: Boolean = false) {

@@ -50,6 +50,29 @@ void main() {
       expect(fallback?.name, 'Dab_Browser_release_universal.apk');
     });
 
+    test('32-bit x86 does not match an x86_64 asset', () {
+      final onlyX86 = [
+        AppReleaseAsset.fromGitHubJson({
+          'name': 'Dab_Browser_release_x86_64.apk',
+          'browser_download_url': 'https://example.com/x86_64.apk',
+          'size': 1,
+        })!,
+        AppReleaseAsset.fromGitHubJson({
+          'name': 'Dab_Browser_release_universal.apk',
+          'browser_download_url': 'https://example.com/universal.apk',
+          'size': 1,
+        })!,
+      ];
+      expect(
+        AppUpdateInstaller.selectBestAsset(onlyX86, ['x86'])?.name,
+        'Dab_Browser_release_universal.apk',
+      );
+      expect(
+        AppUpdateInstaller.selectBestAsset(onlyX86, ['x86_64'])?.name,
+        'Dab_Browser_release_x86_64.apk',
+      );
+    });
+
     test('maps native install status codes accurately', () {
       expect(AppUpdateInstallStatus.fromNativeCode('LAUNCHED'), AppUpdateInstallStatus.launched);
       expect(AppUpdateInstallStatus.fromNativeCode('NEEDS_PERMISSION'), AppUpdateInstallStatus.needsPermission);

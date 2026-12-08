@@ -5,7 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-class DownloadDatabase(context: Context) : SQLiteOpenHelper(context, "downloads.db", null, 7) {
+class DownloadDatabase(context: Context) : SQLiteOpenHelper(context, "downloads.db", null, 8) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""
@@ -28,6 +28,7 @@ class DownloadDatabase(context: Context) : SQLiteOpenHelper(context, "downloads.
                 audio_bytes INTEGER NOT NULL DEFAULT 0,
                 request_headers TEXT,
                 supports_ranges INTEGER,
+                selected_files TEXT,
                 created_at INTEGER NOT NULL DEFAULT 0
             )
         """.trimIndent())
@@ -67,6 +68,9 @@ class DownloadDatabase(context: Context) : SQLiteOpenHelper(context, "downloads.
         if (oldVersion < 7) {
             try { db.execSQL("ALTER TABLE tasks ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0") } catch (_: Exception) {}
         }
+        if (oldVersion < 8) {
+            try { db.execSQL("ALTER TABLE tasks ADD COLUMN selected_files TEXT") } catch (_: Exception) {}
+        }
     }
 
     @Synchronized
@@ -92,6 +96,7 @@ class DownloadDatabase(context: Context) : SQLiteOpenHelper(context, "downloads.
             put("audio_bytes", task.audioBytes)
             put("request_headers", task.requestHeaders)
             if (task.supportsRanges == null) putNull("supports_ranges") else put("supports_ranges", if (task.supportsRanges == true) 1 else 0)
+            put("selected_files", task.selectedFileIndicesJson)
             put("created_at", task.createdAtMs)
         }
         db.insertWithOnConflict("tasks", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
@@ -144,6 +149,7 @@ class DownloadDatabase(context: Context) : SQLiteOpenHelper(context, "downloads.
                 val audioBytes = c.getColumnIndex("audio_bytes").takeIf { it >= 0 }?.let { c.getLong(it) } ?: 0L
                 val requestHeaders = c.getColumnIndex("request_headers").takeIf { it >= 0 }?.let { c.getString(it) }
                 val supportsRanges = c.getColumnIndex("supports_ranges").takeIf { it >= 0 && !c.isNull(it) }?.let { c.getInt(it) != 0 }
+                val selectedFiles = c.getColumnIndex("selected_files").takeIf { it >= 0 }?.let { c.getString(it) }
                 val rawCreatedAt = c.getColumnIndex("created_at").takeIf { it >= 0 }?.let { c.getLong(it) } ?: 0L
                 val createdAtMs = inferCreatedAtMs(rawCreatedAt, id, dest)
 
@@ -174,6 +180,7 @@ class DownloadDatabase(context: Context) : SQLiteOpenHelper(context, "downloads.
                     audioBytes = audioBytes,
                     requestHeaders = requestHeaders,
                     supportsRanges = supportsRanges,
+                    selectedFileIndicesJson = selectedFiles,
                     createdAtMs = createdAtMs
                 )
 

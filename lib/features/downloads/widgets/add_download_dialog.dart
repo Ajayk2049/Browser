@@ -5,14 +5,17 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import '../models/torrent_inspection.dart';
 import '../services/download_preferences_service.dart';
 import '../services/download_service.dart';
 import '../utils/direct_download_starter.dart';
+import '../utils/download_category_helper.dart';
 import '../utils/download_file_icons.dart';
 import '../utils/url_metadata_helper.dart';
 import '../../browser/utils/platform_view_rendering.dart';
 import 'download_start_dossier.dart';
 import 'download_started_toast.dart';
+import 'torrent_file_picker_modal.dart';
 
 /// "Download dossier" start sheet.
 ///
@@ -64,7 +67,7 @@ class AddDownloadDialog extends StatefulWidget {
       if (!context.mounted) return null;
     }
     final trimmedUrl = initialUrl?.trim() ?? '';
-    if (trimmedUrl.isNotEmpty && !prefs.confirmBeforeDownload) {
+    if (trimmedUrl.isNotEmpty && !prefs.shouldConfirmDownload(trimmedUrl)) {
       return DirectDownloadStarter.start(
         context,
         url: trimmedUrl,
@@ -125,7 +128,10 @@ class _AddDownloadDialogState extends State<AddDownloadDialog> {
   bool _advancedOpen = false;
   bool _pathCopied = false;
   bool _suppressUrlProbe = false;
+  bool _isProbingTorrent = false;
   String? _errorText;
+  List<TorrentFileEntry> _torrentFiles = const [];
+  Set<int> _selectedFileIndices = <int>{};
 
   @override
   void initState() {
@@ -143,6 +149,7 @@ class _AddDownloadDialogState extends State<AddDownloadDialog> {
     );
 
     final isMag = url.toLowerCase().startsWith('magnet:');
+    final isTor = DownloadPreferencesService.isTorrentOrMagnet(url);
     String cand = widget.suggestedFileName ?? '';
     if (cand.isNotEmpty && cand.contains('.')) {
       _ext = cand.substring(cand.lastIndexOf('.') + 1);
@@ -151,7 +158,13 @@ class _AddDownloadDialogState extends State<AddDownloadDialog> {
       try {
         cand = UrlMetadataHelper.extractCandidateName(url);
       } catch (_) {}
-      _ext = isMag ? 'torrent' : 'bin';
+      if (isTor) {
+        cand = cand.replaceFirst(RegExp(r'^\d{10,}_'), '');
+        if (cand.toLowerCase().endsWith('.torrent')) {
+          cand = cand.substring(0, cand.length - '.torrent'.length);
+        }
+      }
+      _ext = isTor ? 'torrent' : 'bin';
     }
     _nameCtrl = TextEditingController(text: cand);
     _nameCtrl.addListener(_syncExtensionFromName);
@@ -162,10 +175,11 @@ class _AddDownloadDialogState extends State<AddDownloadDialog> {
       _sizeText = formatDossierBytes(_resolvedTotalBytes);
     } else if (url.isNotEmpty) {
       _isProbing = true;
+      _isProbingTorrent = isTor;
       _sizeText = isMag ? 'Connecting to trackers...' : 'Resolving file info...';
     }
     _storageFuture = _initStorage();
-    if (url.isNotEmpty && widget.totalBytes == null) {
+    if (url.isNotEmpty && (widget.totalBytes == null || isTor)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _probe(url);
       });
@@ -191,7 +205,13 @@ class _AddDownloadDialogState extends State<AddDownloadDialog> {
     if (_suppressUrlProbe) return;
     final url = _urlCtrl.text.trim();
     final lower = url.toLowerCase();
-    if (url.isEmpty || !(lower.startsWith('http://') || lower.startsWith('https://') || lower.startsWith('magnet:'))) {
+    final isTor = DownloadPreferencesService.isTorrentOrMagnet(url);
+    if (url.isEmpty ||
+        !(lower.startsWith('http://') ||
+            lower.startsWith('https://') ||
+            lower.startsWith('magnet:') ||
+            lower.startsWith('file://') ||
+            lower.endsWith('.torrent'))) {
       return;
     }
     final uri = Uri.tryParse(url);
@@ -205,9 +225,11 @@ class _AddDownloadDialogState extends State<AddDownloadDialog> {
           _nameCtrl.text == 'Resolving title...') {
         _nameCtrl.text = cand;
       }
-      _ext = lower.startsWith('magnet:') && !_nameCtrl.text.contains('.')
+      _ext = isTor && !_nameCtrl.text.contains('.')
           ? 'torrent'
           : UrlMetadataHelper.extractExtension(_nameCtrl.text.isNotEmpty ? _nameCtrl.text : cand);
+      _torrentFiles = const [];
+      _selectedFileIndices = <int>{};
       if (_errorText != null) _errorText = null;
     });
     _debounceTimer?.cancel();
@@ -246,11 +268,43 @@ class _AddDownloadDialogState extends State<AddDownloadDialog> {
     final trimmed = url.trim();
     if (trimmed.isEmpty) return;
     final isMag = trimmed.toLowerCase().startsWith('magnet:');
+    final isTor = DownloadPreferencesService.isTorrentOrMagnet(trimmed);
     if (mounted) {
       setState(() {
         _isProbing = true;
+        _isProbingTorrent = isTor;
         _sizeText = isMag ? 'Connecting to trackers...' : 'Resolving file info...';
       });
+    }
+    if (isTor) {
+      try {
+        final inspection = await DownloadService().inspectTorrent(
+          trimmed,
+          referer: _refCtrl.text.trim(),
+          headers: widget.headers,
+        );
+        if (!mounted || trimmed != _urlCtrl.text.trim()) return;
+        if (inspection != null && inspection.files.isNotEmpty) {
+          final allIndices = inspection.files.map((f) => f.index).toSet();
+          final total = inspection.files.fold<int>(0, (s, f) => s + f.sizeBytes);
+          setState(() {
+            _torrentFiles = inspection.files;
+            _selectedFileIndices = allIndices;
+            _resolvedTotalBytes = total > 0 ? total : inspection.totalBytes;
+            _sizeText = formatDossierBytes(_resolvedTotalBytes);
+            if ((widget.suggestedFileName == null || widget.suggestedFileName!.isEmpty) &&
+                inspection.name.isNotEmpty) {
+              _nameCtrl.text = inspection.name;
+              _ext = 'torrent';
+            }
+            _supportsResume = true;
+          });
+          return;
+        }
+      } catch (_) {
+      } finally {
+        if (mounted) setState(() => _isProbingTorrent = false);
+      }
     }
     if (isMag) await Future<void>.delayed(const Duration(milliseconds: 600));
     try {
@@ -318,7 +372,13 @@ class _AddDownloadDialogState extends State<AddDownloadDialog> {
     if (cleanExt.isNotEmpty && !fileName.toLowerCase().endsWith('.${cleanExt.toLowerCase()}')) {
       fileName = '$fileName.$cleanExt';
     }
-    final dest = '$_storagePath${Platform.pathSeparator}$fileName';
+    final targetDir = DownloadCategoryHelper.ensureCategoryDir(
+      _storagePath,
+      extension: cleanExt,
+      url: rawUrl,
+      mediaType: widget.mediaType,
+    );
+    final dest = '$targetDir${Platform.pathSeparator}$fileName';
     final ref = _refCtrl.text.trim();
 
     final messenger = ScaffoldMessenger.of(context);
@@ -347,6 +407,9 @@ class _AddDownloadDialogState extends State<AddDownloadDialog> {
       audioItag: widget.audioItag,
       audioOnly: widget.mediaType == 'audio',
       headers: widget.headers,
+      selectedFileIndices: (_isTorrent && _torrentFiles.isNotEmpty)
+          ? (_selectedFileIndices.toList()..sort())
+          : null,
     );
 
     if (!mounted) return;
@@ -371,9 +434,17 @@ class _AddDownloadDialogState extends State<AddDownloadDialog> {
     Navigator.of(context).pop(false);
   }
 
+  String get _resolvedStoragePath => DownloadCategoryHelper.categoryPath(
+        _storagePath,
+        extension: _ext,
+        url: _urlCtrl.text,
+        mediaType: widget.mediaType,
+      );
+
   Future<void> _copyPath() async {
-    if (_storagePath.isEmpty) return;
-    await Clipboard.setData(ClipboardData(text: _storagePath));
+    final path = _resolvedStoragePath;
+    if (path.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: path));
     if (!mounted) return;
     setState(() => _pathCopied = true);
     _copiedTimer?.cancel();
@@ -382,7 +453,25 @@ class _AddDownloadDialogState extends State<AddDownloadDialog> {
     });
   }
 
+  Future<void> _openTorrentFilePicker() async {
+    if (_torrentFiles.isEmpty) return;
+    final next = await TorrentFilePickerModal.show(
+      context,
+      files: _torrentFiles,
+      initialSelected: _selectedFileIndices,
+    );
+    if (!mounted || next == null) return;
+    setState(() {
+      _selectedFileIndices = next.toSet();
+      _resolvedTotalBytes = _torrentFiles
+          .where((f) => _selectedFileIndices.contains(f.index))
+          .fold<int>(0, (sum, f) => sum + f.sizeBytes);
+      _sizeText = formatDossierBytes(_resolvedTotalBytes);
+    });
+  }
+
   bool get _isMagnet => _urlCtrl.text.trim().toLowerCase().startsWith('magnet:');
+  bool get _isTorrent => DownloadPreferencesService.isTorrentOrMagnet(_urlCtrl.text);
 
   bool get _isYouTube {
     if (widget.videoId != null) return true;
@@ -427,13 +516,14 @@ class _AddDownloadDialogState extends State<AddDownloadDialog> {
 
   String get _typeSub {
     if (_isMagnet) return 'MAGNET';
+    if (_isTorrent) return 'TORRENT';
     final media = widget.mediaType?.trim().toUpperCase();
     if (media != null && media.isNotEmpty) return media;
     return 'DIRECT';
   }
 
   IconData get _fileIcon {
-    if (_isMagnet) return PhosphorIcons.magnet;
+    if (_isTorrent) return PhosphorIcons.magnet;
     if (_isVideoType) return _isYouTube ? PhosphorIcons.youtubeLogo : PhosphorIcons.video;
     if (isImageFileName(_ext)) return PhosphorIcons.image;
     switch (_ext.toLowerCase()) {
@@ -520,7 +610,7 @@ class _AddDownloadDialogState extends State<AddDownloadDialog> {
                       sizeSub: _sizeSub,
                       resume: _supportsResume ? 'Yes' : 'No',
                       resumeSub: _supportsResume ? 'HTTP ranges' : 'Single stream',
-                      type: _isMagnet ? 'TORRENT' : _ext.toUpperCase(),
+                      type: _isTorrent ? 'TORRENT' : _ext.toUpperCase(),
                       typeSub: _typeSub,
                     ),
                     const SizedBox(height: 16),
@@ -595,12 +685,24 @@ class _AddDownloadDialogState extends State<AddDownloadDialog> {
                     const SizedBox(height: 14),
                     StorageMeterCard(
                       palette: palette,
-                      path: _storagePath,
+                      path: _resolvedStoragePath,
                       availableBytes: _availableBytes,
                       totalBytes: _totalBytes,
                       copied: _pathCopied,
                       onCopy: _copyPath,
                     ),
+                    if (_isTorrent) ...[
+                      const SizedBox(height: 12),
+                      DossierFieldLabel(palette: palette, text: 'FILES TO DOWNLOAD'),
+                      const SizedBox(height: 6),
+                      TorrentFilesSummaryCard(
+                        palette: palette,
+                        isLoading: _isProbingTorrent,
+                        files: _torrentFiles,
+                        selectedIndices: _selectedFileIndices,
+                        onTap: _openTorrentFilePicker,
+                      ),
+                    ],
                     const SizedBox(height: 6),
                     _buildAdvanced(palette),
                     if (_errorText != null) ...[

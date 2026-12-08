@@ -7,6 +7,7 @@ import '../services/download_service.dart';
 import '../utils/download_list_grouping.dart';
 import '../widgets/delete_download_dialog.dart';
 import '../widgets/download_detail_components.dart';
+import '../widgets/download_share_modal.dart';
 import '../widgets/speed_limit_dialog.dart';
 
 /// Screen displaying detailed metadata, peer statistics, and tracker details for a BitTorrent download.
@@ -152,7 +153,7 @@ class _TorrentDetailsScreenState extends State<TorrentDetailsScreen> {
             _service.resumeDownload(_task.id);
           }
         },
-        onShare: () => const MethodChannel('com.dab/downloader').invokeMethod('shareUrl', {'url': _task.url, 'title': _fileName()}),
+        onShare: () => DownloadShareModal.shareTask(context, _task),
         onDelete: _deleteTask,
       ),
     );
@@ -180,7 +181,7 @@ class _TorrentDetailsScreenState extends State<TorrentDetailsScreen> {
                   children: [
                     Text(_fileName(), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Inter', fontSize: 15, fontWeight: FontWeight.w700, color: fgColor)),
                     const SizedBox(height: 3.0),
-                    Text('BitTorrent • ${_task.fileSizeFormatted}', style: TextStyle(fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.w500, color: subColor)),
+                    Text('Torrent • ${_task.fileSizeFormatted}', style: TextStyle(fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.w500, color: subColor)),
                   ],
                 ),
               ),
@@ -195,15 +196,7 @@ class _TorrentDetailsScreenState extends State<TorrentDetailsScreen> {
             ],
           ),
           const SizedBox(height: 8.0),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4.0),
-            child: LinearProgressIndicator(
-              value: _task.progress.clamp(0.0, 1.0),
-              minHeight: 6.0,
-              backgroundColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0),
-              valueColor: AlwaysStoppedAnimation<Color>(isDark ? Colors.white : const Color(0xFF0F172A)),
-            ),
-          ),
+          DownloadDetailComponents.buildProgressBar(progress: _task.progress, isDark: isDark),
           const SizedBox(height: 16.0),
           Row(
             children: [

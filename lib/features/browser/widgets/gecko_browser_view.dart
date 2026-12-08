@@ -23,16 +23,8 @@ class GeckoBrowserController {
   Future<void> setActive(bool active, {bool? priorityHigh}) async {
     await _channel?.invokeMethod('setActive', {
       'active': active,
-      if (priorityHigh != null) 'priorityHigh': priorityHigh,
+      'priorityHigh': ?priorityHigh,
     });
-  }
-
-  Future<void> onResume() async {
-    await _channel?.invokeMethod('onResume');
-  }
-
-  Future<void> onPause() async {
-    await _channel?.invokeMethod('onPause');
   }
 
   Future<void> loadUrl(String url) async {
@@ -154,6 +146,17 @@ class GeckoBrowserView extends StatefulWidget {
 class _GeckoBrowserViewState extends State<GeckoBrowserView> {
   MethodChannel? _channel;
 
+  /// Every mounted GeckoView applies runtime-wide font zoom changes, so keep
+  /// the registry instead of letting the last-mounted tab monopolise the
+  /// static callback. Closing a tab removes it from the registry.
+  static final Set<GeckoBrowserController> _liveControllers = {};
+
+  static void _applyFontSizeFactor(double factor) {
+    for (final controller in List<GeckoBrowserController>.of(_liveControllers)) {
+      controller.setFontSizeFactor(factor);
+    }
+  }
+
   static bool _readAppForeground() {
     final state = WidgetsBinding.instance.lifecycleState;
     return state == null || state == AppLifecycleState.resumed;
@@ -162,9 +165,8 @@ class _GeckoBrowserViewState extends State<GeckoBrowserView> {
   @override
   void initState() {
     super.initState();
-    AppearanceSettingsService.onFontSizeFactorChanged = (factor) {
-      widget.controller.setFontSizeFactor(factor);
-    };
+    _liveControllers.add(widget.controller);
+    AppearanceSettingsService.onFontSizeFactorChanged = _applyFontSizeFactor;
   }
 
   @override
@@ -259,6 +261,7 @@ class _GeckoBrowserViewState extends State<GeckoBrowserView> {
 
   @override
   void dispose() {
+    _liveControllers.remove(widget.controller);
     _channel?.setMethodCallHandler(null);
     widget.controller._detach();
     super.dispose();

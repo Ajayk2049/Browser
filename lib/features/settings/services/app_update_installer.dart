@@ -82,9 +82,13 @@ class AppUpdateInstaller {
     for (final abi in supportedAbis) {
       final token = abi.toLowerCase().trim();
       final underscoreToken = token.replaceAll('-', '_');
+      // `_` may join an ABI suffix (x86_64), `-` is a real separator.
+      final exact = RegExp('(^|[^a-z0-9])${RegExp.escape(token)}(?![a-z0-9_])');
+      final exactUnderscore =
+          RegExp('(^|[^a-z0-9])${RegExp.escape(underscoreToken)}(?![a-z0-9_])');
       for (final asset in apks) {
         final lower = asset.name.toLowerCase();
-        if (lower.contains(token) || lower.contains(underscoreToken)) {
+        if (exact.hasMatch(lower) || exactUnderscore.hasMatch(lower)) {
           return asset;
         }
       }
@@ -181,23 +185,5 @@ class AppUpdateInstaller {
     } catch (_) {
       return AppUpdateInstallStatus.installError;
     }
-  }
-
-  Future<AppUpdateInstallStatus> downloadAndInstall(
-    AppReleaseAsset asset, {
-    void Function(int receivedBytes, int totalBytes)? onProgress,
-    CancelToken? cancelToken,
-  }) async {
-    final allowed = await canInstallUpdates();
-    if (!allowed) return AppUpdateInstallStatus.needsPermission;
-
-    final filePath = await downloadApk(
-      asset,
-      onProgress: onProgress,
-      cancelToken: cancelToken,
-    );
-    if (filePath == null) return AppUpdateInstallStatus.downloadFailed;
-
-    return installDownloadedApk(filePath, expectedSha256: asset.sha256);
   }
 }

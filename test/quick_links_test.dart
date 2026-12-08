@@ -19,7 +19,7 @@ void main() {
         url: 'https://www.google.com',
         letter: 'G',
       );
-      expect(q1.faviconUrl, 'https://www.google.com/s2/favicons?domain=www.google.com&sz=128');
+      expect(q1.faviconUrl, 'https://www.google.com/s2/favicons?domain=www.google.com&sz=64');
 
       const q2 = QuickLink(
         id: '2',
@@ -27,7 +27,7 @@ void main() {
         url: 'linear.app',
         letter: 'L',
       );
-      expect(q2.faviconUrl, 'https://www.google.com/s2/favicons?domain=linear.app&sz=128');
+      expect(q2.faviconUrl, 'https://www.google.com/s2/favicons?domain=linear.app&sz=64');
 
       const qAdd = QuickLink(
         id: 'add',

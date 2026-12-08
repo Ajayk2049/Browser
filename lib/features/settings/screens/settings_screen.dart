@@ -238,9 +238,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   SettingsRowItem(
                     icon: PhosphorIcons.downloadSimple,
                     title: 'Downloads',
-                    subtitle: downloadPrefs.confirmBeforeDownload
-                        ? 'Ask before downloading'
-                        : 'Start downloads automatically',
+                    subtitle: _downloadsSubtitle(downloadPrefs),
                     trailing: _buildChevron(isDark),
                     onTap: () => context.push('/settings/downloads'),
                   ),
@@ -372,6 +370,15 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     );
   }
 
+  String _downloadsSubtitle(DownloadPreferencesService prefs) {
+    if (prefs.confirmBeforeDownload && prefs.confirmBeforeTorrent) {
+      return 'Confirm all downloads';
+    }
+    if (prefs.confirmBeforeTorrent) return 'Confirm torrents & magnets only';
+    if (prefs.confirmBeforeDownload) return 'Confirm direct downloads only';
+    return 'Auto-start all downloads';
+  }
+
   Widget _buildSectionHeader(String title, Color color) {
     return Padding(
       padding: const EdgeInsets.only(left: 4.0, bottom: 8.0),
@@ -465,13 +472,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       ),
       SettingsSearchEntry(
         section: 'Controls',
-        keywords: const ['download', 'confirmation', 'popup', 'auto start', 'segments', 'concurrent'],
+        keywords: const ['download', 'confirmation', 'torrent', 'magnet', 'popup', 'auto start', 'segments', 'concurrent'],
         row: SettingsRowItem(
           icon: PhosphorIcons.downloadSimple,
           title: 'Downloads',
-          subtitle: DownloadPreferencesService.instance.confirmBeforeDownload
-              ? 'Ask before downloading'
-              : 'Start downloads automatically',
+          subtitle: _downloadsSubtitle(DownloadPreferencesService.instance),
           trailing: _buildChevron(isDark),
           onTap: () => context.push('/settings/downloads'),
         ),

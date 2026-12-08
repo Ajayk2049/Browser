@@ -37,14 +37,26 @@ class DownloadPreferencesService extends ChangeNotifier {
   int _maxConcurrent = defaultMaxConcurrent;
   DownloadSortBy _sortBy = DownloadSortBy.date;
   bool _confirmBeforeDownload = false;
+  bool _confirmBeforeTorrent = true;
   bool _isInitialized = false;
 
   int get parts => _parts;
   int get maxConcurrent => _maxConcurrent;
   DownloadSortBy get sortBy => _sortBy;
   bool get confirmBeforeDownload => _confirmBeforeDownload;
+  bool get confirmBeforeTorrent => _confirmBeforeTorrent;
   bool get isInitialized => _isInitialized;
   String get maxConcurrentLabel => _maxConcurrent > maxFiniteConcurrent ? 'Unlimited' : '$_maxConcurrent';
+
+  static bool isTorrentOrMagnet(String url) {
+    final lower = url.trim().toLowerCase();
+    if (lower.startsWith('magnet:')) return true;
+    final clean = lower.split('?').first.split('#').first;
+    return clean.endsWith('.torrent') || lower.contains('.torrent');
+  }
+
+  bool shouldConfirmDownload(String url) =>
+      isTorrentOrMagnet(url) ? _confirmBeforeTorrent : _confirmBeforeDownload;
 
   Future<void> init() async {
     if (_isInitialized) return;
@@ -63,6 +75,7 @@ class DownloadPreferencesService extends ChangeNotifier {
       }
       _sortBy = DownloadSortBy.fromKey(decoded['sortBy'] as String?);
       _confirmBeforeDownload = decoded['confirmBeforeDownload'] as bool? ?? false;
+      _confirmBeforeTorrent = decoded['confirmBeforeTorrent'] as bool? ?? true;
       notifyListeners();
     } catch (e) {
       debugPrint('DownloadPreferencesService.init error: $e');
@@ -99,6 +112,13 @@ class DownloadPreferencesService extends ChangeNotifier {
     unawaited(_persist());
   }
 
+  Future<void> setConfirmBeforeTorrent(bool value) async {
+    if (value == _confirmBeforeTorrent) return;
+    _confirmBeforeTorrent = value;
+    notifyListeners();
+    unawaited(_persist());
+  }
+
   Future<void> _persist() async {
     try {
       await StoragePersistenceHelper.writeData(
@@ -108,6 +128,7 @@ class DownloadPreferencesService extends ChangeNotifier {
           'maxConcurrent': _maxConcurrent,
           'sortBy': _sortBy.name,
           'confirmBeforeDownload': _confirmBeforeDownload,
+          'confirmBeforeTorrent': _confirmBeforeTorrent,
         }),
       );
     } catch (e) {

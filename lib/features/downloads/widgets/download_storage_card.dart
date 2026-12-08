@@ -48,7 +48,8 @@ class _DownloadStorageCardState extends State<DownloadStorageCard> {
 
     final cardBg = isDark ? const Color(0xFF131722) : Colors.white;
     final borderColor = isDark ? const Color(0xFF1E293B) : const Color(0xFFEDF0F5);
-    final trackColor = isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9);
+    final trackColor = isDark ? const Color(0xFF263042) : const Color(0xFFCBD5E1);
+    final trackBorder = isDark ? const Color(0xFF475569) : const Color(0xFF94A3B8);
     final barColor = isDark ? Colors.white : const Color(0xFF0F172A);
     final textColor = isDark ? Colors.white : const Color(0xFF0F172A);
     final subColor = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
@@ -87,27 +88,22 @@ class _DownloadStorageCardState extends State<DownloadStorageCard> {
             ],
           ),
           const SizedBox(height: AppSpacing.x3),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadius.pill),
-            child: SizedBox(
-              height: 6,
-              child: Stack(
-                children: [
-                  Container(color: trackColor),
-                  if (usedRatio > 0)
-                    FractionallySizedBox(
-                      alignment: Alignment.centerLeft,
-                      widthFactor: usedRatio,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: barColor,
-                          borderRadius: BorderRadius.circular(AppRadius.pill),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+          Container(
+            width: double.infinity,
+            height: 7,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: trackColor,
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              border: Border.all(color: trackBorder, width: 1),
             ),
+            child: usedRatio > 0
+                ? FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: usedRatio,
+                    child: Container(color: barColor),
+                  )
+                : null,
           ),
         ],
       ),

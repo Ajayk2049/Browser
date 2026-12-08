@@ -28,7 +28,11 @@ class SearchSuggestionsService {
 
   final HttpClient _client = HttpClient()..connectionTimeout = const Duration(seconds: 2);
 
-  Future<List<SearchSuggestionItem>> getSuggestions(String query, SearchEngine engine) async {
+  Future<List<SearchSuggestionItem>> getSuggestions(
+    String query,
+    SearchEngine engine, {
+    bool includeRemote = true,
+  }) async {
     final q = query.trim();
     if (q.isEmpty) return const [];
 
@@ -53,26 +57,33 @@ class SearchSuggestionsService {
     }
 
     // 2. Fetch live suggestions from search engine
-    try {
-      final uri = _buildSuggestionUri(q, engine);
-      if (uri != null) {
-        final request = await _client.getUrl(uri);
-        request.headers.set(HttpHeaders.userAgentHeader, 'Mozilla/5.0');
-        final response = await request.close().timeout(const Duration(seconds: 2));
+    if (includeRemote) {
+      try {
+        final uri = _buildSuggestionUri(q, engine);
+        if (uri != null) {
+          final request = await _client.getUrl(uri);
+          request.headers.set(HttpHeaders.userAgentHeader, 'Mozilla/5.0');
+          final response = await request.close().timeout(const Duration(seconds: 2));
 
-        if (response.statusCode == 200) {
-          final body = await response.transform(utf8.decoder).join();
-          final webSuggestions = _parseSuggestions(body);
-          for (final ws in webSuggestions) {
-            if (!results.any((r) => r.text.toLowerCase() == ws.text.toLowerCase())) {
-              results.add(ws);
+          if (response.statusCode == 200) {
+            final body = await response
+                .transform(utf8.decoder)
+                .join()
+                .timeout(const Duration(seconds: 3));
+            final webSuggestions = _parseSuggestions(body);
+            for (final ws in webSuggestions) {
+              if (!results.any((r) => r.text.toLowerCase() == ws.text.toLowerCase())) {
+                results.add(ws);
+              }
+              if (results.length >= 6) break;
             }
-            if (results.length >= 6) break;
+          } else {
+            await response.drain<void>().timeout(const Duration(seconds: 2));
           }
         }
+      } catch (e) {
+        debugPrint('SearchSuggestionsService error: $e');
       }
-    } catch (e) {
-      debugPrint('SearchSuggestionsService error: $e');
     }
 
     return results;

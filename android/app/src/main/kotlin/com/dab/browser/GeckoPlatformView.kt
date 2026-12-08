@@ -139,6 +139,9 @@ class GeckoPlatformView(
     /** Last native chrome translation target, to avoid redundant relayouts. */
     private var lastChromeTranslationY: Float = Float.NaN
     private var guardedSurfaceView: SurfaceView? = null
+    /** Previous runtime TLS setting while a one-shot "proceed anyway" is active. */
+    private var previousInsecureSetting: Int? = null
+    private val resetInsecureBypassRunnable = Runnable { restoreInsecureSetting() }
 
     init {
         channel.setMethodCallHandler(this)
@@ -244,6 +247,31 @@ class GeckoPlatformView(
         session.setPriorityHint(GeckoSession.PRIORITY_HIGH)
         geckoView.invalidate()
         geckoView.requestLayout()
+    }
+
+    /**
+     * One-shot TLS bypass: the user chose "Proceed anyway" for this navigation.
+     * The runtime setting is global, so restore the previous value as soon as the
+     * page stops loading (or after 30 s) to ensure the warning is shown again on
+     * every subsequent visit.
+     */
+    private fun beginInsecureBypass() {
+        val settings = runtime?.settings ?: return
+        if (previousInsecureSetting == null) {
+            previousInsecureSetting = settings.allowInsecureConnections
+        }
+        settings.allowInsecureConnections = GeckoRuntimeSettings.ALLOW_ALL
+        geckoView.removeCallbacks(resetInsecureBypassRunnable)
+        geckoView.postDelayed(resetInsecureBypassRunnable, 30_000L)
+    }
+
+    private fun restoreInsecureSetting() {
+        val previous = previousInsecureSetting ?: return
+        previousInsecureSetting = null
+        geckoView.removeCallbacks(resetInsecureBypassRunnable)
+        try {
+            runtime?.settings?.allowInsecureConnections = previous
+        } catch (_: Exception) {}
     }
 
     private fun findSurfaceView(root: ViewGroup): SurfaceView? {
@@ -609,6 +637,7 @@ class GeckoPlatformView(
             }
 
             override fun onLoadError(s: GeckoSession, uri: String?, error: WebRequestError): GeckoResult<String>? {
+                restoreInsecureSetting()
                 val errorKey = when (error.code) {
                     WebRequestError.ERROR_OFFLINE -> "OFFLINE"
                     WebRequestError.ERROR_UNKNOWN_HOST -> "UNKNOWN_HOST"
@@ -666,6 +695,7 @@ class GeckoPlatformView(
 
             override fun onPageStop(s: GeckoSession, success: Boolean) {
                 finishPullToRefresh()
+                restoreInsecureSetting()
                 invokeFlutter("onPageStop", mapOf("success" to success))
             }
 
@@ -919,47 +949,9 @@ class GeckoPlatformView(
                 applyActiveState()
                 result.success(true)
             }
-            "onPause" -> {
-                if (BrowserMediaCoordinator.isActivityResumed && !BrowserMediaCoordinator.isInPipMode) {
-                    android.util.Log.d("NavPerf", "Ignoring stale Dart onPause because Activity already resumed")
-                    result.success(true)
-                    return
-                }
-                if (!isAppForeground) {
-                    result.success(true)
-                    return
-                }
-                isAppForeground = false
-                lastEffectiveActive = false
-                BrowserMediaCoordinator.setAppForeground(geckoContext, false)
-                applyMediaPreferences()
-                val keepAlive = BrowserMediaCoordinator.shouldKeepSessionAliveOnPause(session)
-                android.util.Log.d("NavPerf", "App paused; keepAlive=$keepAlive")
-                if (session.isOpen) {
-                    if (keepAlive) {
-                        keptActiveAcrossPause = true
-                        session.setActive(true)
-                        session.setPriorityHint(GeckoSession.PRIORITY_HIGH)
-                        geckoView.postDelayed({
-                            if (!isAppForeground && isTabActive && session.isOpen && BrowserMediaCoordinator.shouldKeepSessionAliveOnPause(session)) {
-                                session.setActive(true)
-                                session.setPriorityHint(GeckoSession.PRIORITY_HIGH)
-                            }
-                        }, 120L)
-                    } else {
-                        session.exitFullScreen()
-                        session.setActive(false)
-                        session.setPriorityHint(GeckoSession.PRIORITY_DEFAULT)
-                    }
-                }
-                result.success(true)
-            }
-            "onResume" -> {
-                onActivityResumed()
-                result.success(true)
-            }
             "loadUrl" -> {
                 val url = call.argument<String>("url") ?: ""
+                restoreInsecureSetting()
                 isTabActive = true
                 needsSessionRecovery = false
                 if (!ensureSessionOpen()) {
@@ -976,7 +968,7 @@ class GeckoPlatformView(
             }
             "proceedInsecure" -> {
                 val url = call.argument<String>("url") ?: ""
-                runtime?.settings?.allowInsecureConnections = GeckoRuntimeSettings.ALLOW_ALL
+                beginInsecureBypass()
                 isTabActive = true
                 needsSessionRecovery = false
                 if (!ensureSessionOpen()) {
@@ -1091,6 +1083,7 @@ class GeckoPlatformView(
 
     override fun dispose() {
         channel.setMethodCallHandler(null)
+        restoreInsecureSetting()
         BrowserMediaCoordinator.unregister(this, session)
         geckoView.removeCallbacks(refreshTimeout)
         pullToRefresh.setOnRefreshListener(null)

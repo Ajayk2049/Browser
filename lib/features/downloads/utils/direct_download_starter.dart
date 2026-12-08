@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import '../services/download_preferences_service.dart';
 import '../services/download_service.dart';
 import '../widgets/download_started_toast.dart';
+import 'download_category_helper.dart';
 import 'url_metadata_helper.dart';
 
 /// Starts a download immediately without showing the confirmation sheet when
@@ -107,7 +108,13 @@ class DirectDownloadStarter {
       fileName = '$fileName.$cleanExt';
     }
 
-    final dest = '$storagePath${Platform.pathSeparator}$fileName';
+    final targetDir = DownloadCategoryHelper.ensureCategoryDir(
+      storagePath,
+      extension: cleanExt,
+      url: finalUrl,
+      mediaType: mediaType,
+    );
+    final dest = '$targetDir${Platform.pathSeparator}$fileName';
     final ok = await DownloadService().startDownload(
       taskId: '${DateTime.now().millisecondsSinceEpoch}_${DateTime.now().microsecond}',
       url: finalUrl,

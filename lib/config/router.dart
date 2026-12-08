@@ -5,15 +5,6 @@ import '../features/browser/screens/history_screen.dart';
 import '../features/downloads/downloads.dart';
 import '../features/onboarding/screens/onboarding_screen.dart';
 import '../features/onboarding/services/onboarding_service.dart';
-import '../features/settings/screens/clear_browsing_data_screen.dart';
-import '../features/settings/screens/extensions_screen.dart';
-import '../features/settings/screens/homepage_settings_screen.dart';
-import '../features/settings/screens/manage_search_engines_screen.dart';
-import '../features/settings/screens/search_engine_settings_screen.dart';
-import '../features/settings/screens/startup_settings_screen.dart';
-import '../features/settings/screens/tabs_settings_screen.dart';
-import '../features/settings/screens/text_size_settings_screen.dart';
-import '../features/settings/screens/theme_settings_screen.dart';
 import '../features/settings/settings.dart';
 
 /// App router configuration adhering to rules.md §29.5 and §32.3.

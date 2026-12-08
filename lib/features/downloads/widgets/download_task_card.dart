@@ -86,7 +86,8 @@ class DownloadTaskCard extends StatelessWidget {
     final iconColor = isDark ? Colors.white : const Color(0xFF0F172A);
     final textColor = isDark ? Colors.white : const Color(0xFF0F172A);
     final subColor = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
-    final trackColor = isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0);
+    final trackColor = isDark ? const Color(0xFF263042) : const Color(0xFFCBD5E1);
+    final trackBorder = isDark ? const Color(0xFF475569) : const Color(0xFF94A3B8);
     final fillColor = isDark ? Colors.white : const Color(0xFF0F172A);
 
     final isCompleted = task.status == DownloadStatus.completed;
@@ -165,9 +166,9 @@ class DownloadTaskCard extends StatelessWidget {
               if (isActive) ...[
                 const SizedBox(height: AppSpacing.x3),
                 if (task.isTorrent || task.url.startsWith('magnet:?') || task.destinationPath.endsWith('.torrent'))
-                  _buildTorrentProgressBar(trackColor, fillColor)
+                  _buildTorrentProgressBar(trackColor, trackBorder, fillColor)
                 else
-                  _buildMultithreadedChunks(trackColor, fillColor),
+                  _buildMultithreadedChunks(trackColor, trackBorder, fillColor),
               ],
             ],
           ),
@@ -235,38 +236,43 @@ class DownloadTaskCard extends StatelessWidget {
     );
   }
 
-  Widget _buildTorrentProgressBar(Color trackColor, Color fillColor) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(4),
-      child: Container(
-        height: 14,
+  Widget _buildTorrentProgressBar(Color trackColor, Color trackBorder, Color fillColor) {
+    return Container(
+      width: double.infinity,
+      height: 14,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
         color: trackColor,
-        child: FractionallySizedBox(
-          alignment: Alignment.centerLeft,
-          widthFactor: task.progress.clamp(0.0, 1.0),
-          child: Container(color: fillColor),
-        ),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: trackBorder, width: 1),
+      ),
+      child: FractionallySizedBox(
+        alignment: Alignment.centerLeft,
+        widthFactor: task.progress.clamp(0.0, 1.0),
+        child: Container(color: fillColor),
       ),
     );
   }
 
-  Widget _buildMultithreadedChunks(Color trackColor, Color fillColor) {
+  Widget _buildMultithreadedChunks(Color trackColor, Color trackBorder, Color fillColor) {
     final chunks = task.getChunks(8);
     return Row(
       children: [
         for (int i = 0; i < chunks.length; i++) ...[
           if (i > 0) const SizedBox(width: 5),
           Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: Container(
-                height: 20,
+            child: Container(
+              height: 20,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
                 color: trackColor,
-                child: FractionallySizedBox(
-                  alignment: Alignment.centerLeft,
-                  widthFactor: chunks[i],
-                  child: Container(color: fillColor),
-                ),
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(color: trackBorder, width: 1),
+              ),
+              child: FractionallySizedBox(
+                alignment: Alignment.centerLeft,
+                widthFactor: chunks[i],
+                child: Container(color: fillColor),
               ),
             ),
           ),

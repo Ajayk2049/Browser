@@ -60,9 +60,7 @@ class ExtensionRowTile extends StatelessWidget {
                 children: [
                   Text(
                     item.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontFamily: 'Inter', fontSize: 14, fontWeight: FontWeight.w600, color: fgColor),
+                    style: TextStyle(fontFamily: 'Inter', fontSize: 14, fontWeight: FontWeight.w600, color: fgColor, height: 1.25),
                   ),
                   const SizedBox(height: 2.0),
                   Text(

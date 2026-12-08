@@ -14,7 +14,7 @@ class ThemeSettingsScreen extends StatelessWidget {
     final service = AppearanceSettingsService.instance;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final scaffoldBg = isDark ? const Color(0xFF0C0E14) : const Color(0xFFF8FAFC);
-    final headerColor = const Color(0xFF64748B);
+    const headerColor = Color(0xFF64748B);
 
     return Scaffold(
       backgroundColor: scaffoldBg,

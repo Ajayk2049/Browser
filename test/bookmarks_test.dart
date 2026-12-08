@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:browser/features/browser/models/home_content_item.dart';
 import 'package:browser/features/browser/screens/bookmarks_screen.dart';
 import 'package:browser/features/browser/services/bookmarks_service.dart';
@@ -92,12 +91,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Bookmarks'), findsOneWidget);
-      expect(find.text('No bookmarks yet'), findsOneWidget);
-      expect(find.text('Tap the star button in the address bar to save pages here for easy access.'), findsOneWidget);
-      expect(find.byIcon(PhosphorIcons.bookmarkSimple), findsOneWidget);
+      expect(find.text('No bookmarks in this folder'), findsOneWidget);
+      expect(find.text('ALL SAVED (0)'), findsOneWidget);
     });
 
-    testWidgets('renders saved bookmarks list and removes item on trash tap', (tester) async {
+    testWidgets('renders saved bookmarks list and removes item in selection mode', (tester) async {
       BookmarksService.instance.setBookmarksForTesting([
         const BookmarkItem(
           id: 'bm-test-1',
@@ -113,11 +111,12 @@ void main() {
       expect(find.text('Dart Language'), findsOneWidget);
       expect(find.text('dart.dev'), findsOneWidget);
 
-      // Tap remove button on the bookmark tile
-      await tester.tap(find.byTooltip('Remove'));
+      await tester.longPress(find.text('Dart Language'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
       await tester.pumpAndSettle();
 
-      expect(find.text('No bookmarks yet'), findsOneWidget);
+      expect(find.text('No bookmarks in this folder'), findsOneWidget);
     });
 
     testWidgets('tapping bookmark pops screen with selected url', (tester) async {

@@ -204,7 +204,7 @@ class _HeaderCard extends StatelessWidget {
                   ? Image.network(
                       element.srcUri,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Icon(_fallbackIcon(), size: 22, color: cs.onSurfaceVariant),
+                      errorBuilder: (_, _, _) => Icon(_fallbackIcon(), size: 22, color: cs.onSurfaceVariant),
                     )
                   : Icon(_fallbackIcon(), size: 22, color: cs.onSurfaceVariant),
             ),

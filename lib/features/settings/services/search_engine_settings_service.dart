@@ -158,16 +158,13 @@ class SearchEngineSettingsService extends ChangeNotifier {
   }
 
   /// Reorders the active built-in search engines cleanly.
+  /// [newIndex] is the final insertion index (already adjusted by the caller).
   Future<void> reorderEngines(int oldIndex, int newIndex) async {
     final active = List<SearchEngine>.from(_settings.orderedActiveEngines);
     if (oldIndex < 0 || oldIndex >= active.length) return;
-    var targetIndex = newIndex;
-    if (oldIndex < targetIndex) {
-      targetIndex -= 1;
-    }
-    if (targetIndex < 0 || targetIndex >= active.length) return;
+    if (newIndex < 0 || newIndex >= active.length) return;
     final moved = active.removeAt(oldIndex);
-    active.insert(targetIndex, moved);
+    active.insert(newIndex, moved);
     await updateSettings((s) => s.copyWith(engineOrder: active));
   }
 

@@ -164,10 +164,11 @@ class _AppUpdateSheetState extends State<AppUpdateSheet> with WidgetsBindingObse
       padding: const EdgeInsets.fromLTRB(AppSpacing.x4, 12, AppSpacing.x4, AppSpacing.x4),
       child: SafeArea(
         top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             Center(
               child: Container(width: 36, height: 4, decoration: BoxDecoration(color: handle, borderRadius: BorderRadius.circular(2))),
             ),
@@ -194,7 +195,8 @@ class _AppUpdateSheetState extends State<AppUpdateSheet> with WidgetsBindingObse
               onOpenSettings: () => AppUpdateInstaller.instance.openInstallPermissionSettings(),
               onOpenRelease: () => Navigator.of(context).pop(widget.info.releasePageUrl),
             ),
-          ],
+            ],
+          ),
         ),
       ),
     );

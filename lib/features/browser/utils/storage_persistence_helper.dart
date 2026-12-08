@@ -95,7 +95,7 @@ class StoragePersistenceHelper {
   }
 
   /// Writes data atomically to internal storage and mirrors to external backup file.
-  static Future<void> writeData(String fileName, String content) async {
+  static Future<void> writeData(String fileName, String content, {bool mirrorToExternal = true}) async {
     try {
       // 1. Write atomically to internal storage via tmp file
       final internal = await getInternalFile(fileName);
@@ -105,18 +105,35 @@ class StoragePersistenceHelper {
       await tmp.rename(internal.path);
 
       // 2. Mirror to external backup storage if available (best-effort)
-      try {
-        final external = await getExternalBackupFile(fileName);
-        if (external != null) {
-          final extTmp = File('${external.path}.tmp');
-          await extTmp.writeAsString(content);
-          if (await external.exists()) await external.delete();
-          await extTmp.rename(external.path);
-        }
-      } catch (_) {}
+      if (mirrorToExternal) {
+        try {
+          final external = await getExternalBackupFile(fileName);
+          if (external != null) {
+            final extTmp = File('${external.path}.tmp');
+            await extTmp.writeAsString(content);
+            if (await external.exists()) await external.delete();
+            await extTmp.rename(external.path);
+          }
+        } catch (_) {}
+      }
     } catch (e) {
       debugPrint('StoragePersistenceHelper.writeData error for $fileName: $e');
     }
+  }
+
+  /// Removes a legacy external mirror so sensitive data written by older
+  /// versions is not left in shared storage or restored after a reinstall.
+  static Future<void> deleteExternalBackup(String fileName) async {
+    try {
+      if (!Platform.isAndroid) return;
+      for (final dir in const [
+        '/storage/emulated/0/Download/$_backupDirName',
+        '/sdcard/Download/$_backupDirName',
+      ]) {
+        final file = File('$dir/$fileName');
+        if (await file.exists()) await file.delete();
+      }
+    } catch (_) {}
   }
 }
 

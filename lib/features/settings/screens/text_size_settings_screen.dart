@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/appearance_settings_service.dart';
 import '../widgets/settings_app_bar.dart';
@@ -33,7 +34,7 @@ class _TextSizeSettingsScreenState extends State<TextSizeSettingsScreen> {
           behavior: SnackBarBehavior.floating,
         ),
       );
-    Navigator.of(context).maybePop();
+    unawaited(Navigator.of(context).maybePop());
   }
 
   @override
@@ -42,7 +43,7 @@ class _TextSizeSettingsScreenState extends State<TextSizeSettingsScreen> {
     final scaffoldBg = isDark ? const Color(0xFF0C0E14) : const Color(0xFFF8FAFC);
     final cardBg = isDark ? const Color(0xFF131722) : const Color(0xFFFFFFFF);
     final borderColor = isDark ? const Color(0xFF272E3F) : const Color(0xFFE2E8F0);
-    final headerColor = const Color(0xFF64748B);
+    const headerColor = Color(0xFF64748B);
     final primaryTextColor = isDark ? Colors.white : const Color(0xFF0F172A);
     final secondaryTextColor = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
     final activeTrackColor = isDark ? Colors.white : const Color(0xFF0F172A);

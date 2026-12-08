@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../models/home_content_item.dart';
 
 /// Modal dialog for editing a single bookmark's title and URL.
@@ -64,7 +63,7 @@ class _EditBookmarkDialogState extends State<EditBookmarkDialog> {
             TextField(controller: _urlCtrl, decoration: const InputDecoration(labelText: 'URL')),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              value: widget.folders.any((f) => f.id == _selectedFolderId) ? _selectedFolderId : (widget.folders.isNotEmpty ? widget.folders.first.id : 'all_bookmarks'),
+              initialValue: widget.folders.any((f) => f.id == _selectedFolderId) ? _selectedFolderId : (widget.folders.isNotEmpty ? widget.folders.first.id : 'all_bookmarks'),
               decoration: const InputDecoration(labelText: 'Folder'),
               items: [
                 for (final f in widget.folders) DropdownMenuItem(value: f.id, child: Text(f.title)),
@@ -96,7 +95,7 @@ class _EditBookmarkDialogState extends State<EditBookmarkDialog> {
 class BookmarkFolderDialogs {
   static void showCreate(BuildContext context, ValueChanged<String> onCreate) {
     final ctrl = TextEditingController();
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('New Folder'),
@@ -117,7 +116,7 @@ class BookmarkFolderDialogs {
 
   static void showEdit(BuildContext context, BookmarkFolder folder, ValueChanged<String> onSave) {
     final ctrl = TextEditingController(text: folder.title);
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Edit Folder'),
@@ -137,7 +136,7 @@ class BookmarkFolderDialogs {
   }
 
   static void confirmDelete(BuildContext context, BookmarkFolder folder, VoidCallback onDelete) {
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Delete "${folder.title}"?'),

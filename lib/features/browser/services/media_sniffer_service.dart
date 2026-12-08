@@ -156,6 +156,9 @@ class MediaSnifferService {
     if (vid == null) return false;
     debugPrint('[SNIFF] itag=$itag mime=$resolvedMime video=$vid');
     _byVideo.putIfAbsent(vid, () => {});
+    if (_byVideo.length > 24 && _byVideo.keys.first != vid) {
+      _byVideo.remove(_byVideo.keys.first);
+    }
     _byVideo[vid]![itag] = m;
     _ctrl.add(m);
     return true;
@@ -372,8 +375,6 @@ class MediaSnifferService {
 
   List<DetectedMedia> buildPreviewItemsForPage(String activeUrl, {String pageTitle = ''}) =>
       _buildFromStore(_previewsByPage, activeUrl, pageTitle: pageTitle);
-
-  void clearFor(String videoId) => _byVideo.remove(videoId);
 
   List<DetectedMedia> buildItems(String videoId, String title) {
     final reg = _byVideo[videoId];

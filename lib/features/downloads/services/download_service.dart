@@ -7,6 +7,7 @@ import '../../browser/services/n_challenge_solver.dart';
 import '../../browser/services/youtube_downloader.dart';
 import '../../browser/services/youtube_grabber_service.dart';
 import '../models/download_task.dart';
+import '../models/torrent_inspection.dart';
 import 'download_preferences_service.dart';
 
 /// Platform channel wrapper providing control and progress streaming
@@ -39,8 +40,13 @@ class DownloadService {
 
   void _initLoggingSubscriber() {
     downloadUpdates.listen((task) {
-      if (task.status == DownloadStatus.linkExpired) _handleLinkExpired(task);
-      else if (task.status == DownloadStatus.completed || task.status == DownloadStatus.failed) _refreshCounts.remove(task.id);
+      if (task.status == DownloadStatus.linkExpired) {
+        _handleLinkExpired(task);
+      } else if (task.status == DownloadStatus.completed ||
+          task.status == DownloadStatus.failed ||
+          task.status == DownloadStatus.canceled) {
+        _refreshCounts.remove(task.id);
+      }
       _log('[DLREFRESH] ${task.id}: ${task.status.name} ${task.progressPercentage} | ${task.speedFormatted}'
           '${task.errorMessage != null ? ' | err: ${task.errorMessage}' : ''}');
     });
@@ -105,55 +111,89 @@ class DownloadService {
 
     // Sniffed page-session URLs are already attested for this device.
     if (p.url.contains('googlevideo.com')) {
-      var startUrl = p.url;
-      var startAudio = p.providedAudioUrl;
       try {
-        final fixed = await NChallengeSolver.instance.rewriteUrls(p.videoId, [
-          p.url,
-          ?startAudio,
-        ]);
-        startUrl = fixed[p.url] ?? p.url;
-        if (startAudio != null) startAudio = fixed[startAudio] ?? startAudio;
-      } catch (e) {
-        debugPrint('[N] direct URL solve skipped: $e');
-      }
-      var est = p.estBytes;
-      if (est <= 0) {
-        final probe = await probeUrl(startUrl, referer: p.referer);
-        est = (probe?['contentLength'] as num?)?.toInt() ?? -1;
-        if (p.canceled) return;
-      }
-      final ref = 'https://www.youtube.com/watch?v=${p.videoId}#itag=${p.videoItag}:${p.audioItag ?? ''}';
-      try {
-        await _methodChannel.invokeMethod<bool>('startDownload', {
-          'taskId': taskId, 'url': startUrl, 'destinationPath': p.destinationPath,
-          'segmentsCount': 1, 'startNow': p.startNow, 'referer': ref,
-          'totalBytes': est > 0 ? est : -1,
-          'audioUrl': ?startAudio, 'audioBytes': p.providedAudioBytes,
-        });
+        var startUrl = p.url;
+        var startAudio = p.providedAudioUrl;
+        try {
+          final fixed = await NChallengeSolver.instance.rewriteUrls(p.videoId, [
+            p.url,
+            ?startAudio,
+          ]);
+          startUrl = fixed[p.url] ?? p.url;
+          if (startAudio != null) startAudio = fixed[startAudio] ?? startAudio;
+        } catch (e) {
+          debugPrint('[N] direct URL solve skipped: $e');
+        }
+        var est = p.estBytes;
+        if (est <= 0) {
+          final probe = await probeUrl(startUrl, referer: p.referer);
+          est = (probe?['contentLength'] as num?)?.toInt() ?? -1;
+          if (p.canceled) return;
+        }
+        final ref = 'https://www.youtube.com/watch?v=${p.videoId}#itag=${p.videoItag}:${p.audioItag ?? ''}';
+        final started = await _methodChannel.invokeMethod<bool>('startDownload', {
+              'taskId': taskId,
+              'url': startUrl,
+              'destinationPath': p.destinationPath,
+              'segmentsCount': 1,
+              'startNow': p.startNow,
+              'referer': ref,
+              'totalBytes': est > 0 ? est : -1,
+              'audioUrl': ?startAudio,
+              'audioBytes': p.providedAudioBytes,
+            }) ??
+            false;
+        if (!started) {
+          _failPending(taskId, 'Failed to start native download');
+          return;
+        }
         _ytPending.remove(taskId); // native task now owns this id
+        if (p.canceled) {
+          await _methodChannel.invokeMethod('cancelDownload', {'taskId': taskId});
+        }
       } catch (e) {
         _failPending(taskId, 'Failed to start native download: $e');
       }
       return;
     }
 
-    List<String?> picked;
-    try { picked = await YoutubeDownloader.instance.resolveStreams(p.videoId, p.videoItag, p.audioItag); }
-    catch (e) { _failPending(taskId, 'Failed to load streams: $e'); return; }
-    if (p.canceled) return;
-    if (picked[0] == null) { _failPending(taskId, 'Video stream not found for itag ${p.videoItag}'); return; }
-    final videoBytes = int.parse(picked[1]!);
-    final audioBytes = int.parse(picked[3] ?? '0');
-    final audioUrl = picked[2];
-    final ref = 'https://www.youtube.com/watch?v=${p.videoId}#itag=${p.videoItag}:${p.audioItag ?? ''}';
     try {
-      await _methodChannel.invokeMethod<bool>('startDownload', {
-        'taskId': taskId, 'url': picked[0], 'destinationPath': p.destinationPath,
-        'segmentsCount': 1, 'startNow': p.startNow, 'referer': ref,
-        'totalBytes': videoBytes + audioBytes, 'audioUrl': ?audioUrl, 'audioBytes': audioBytes,
-      });
+      List<String?> picked;
+      try {
+        picked = await YoutubeDownloader.instance.resolveStreams(p.videoId, p.videoItag, p.audioItag);
+      } catch (e) {
+        _failPending(taskId, 'Failed to load streams: $e');
+        return;
+      }
+      if (p.canceled) return;
+      if (picked[0] == null) {
+        _failPending(taskId, 'Video stream not found for itag ${p.videoItag}');
+        return;
+      }
+      final videoBytes = int.tryParse(picked[1] ?? '') ?? 0;
+      final audioBytes = int.tryParse(picked[3] ?? '') ?? 0;
+      final audioUrl = picked[2];
+      final ref = 'https://www.youtube.com/watch?v=${p.videoId}#itag=${p.videoItag}:${p.audioItag ?? ''}';
+      final started = await _methodChannel.invokeMethod<bool>('startDownload', {
+            'taskId': taskId,
+            'url': picked[0],
+            'destinationPath': p.destinationPath,
+            'segmentsCount': 1,
+            'startNow': p.startNow,
+            'referer': ref,
+            'totalBytes': videoBytes + audioBytes,
+            'audioUrl': ?audioUrl,
+            'audioBytes': audioBytes,
+          }) ??
+          false;
+      if (!started) {
+        _failPending(taskId, 'Failed to start native download');
+        return;
+      }
       _ytPending.remove(taskId); // native task now owns this id
+      if (p.canceled) {
+        await _methodChannel.invokeMethod('cancelDownload', {'taskId': taskId});
+      }
     } catch (e) {
       _failPending(taskId, 'Failed to start native download: $e');
     }
@@ -170,6 +210,7 @@ class DownloadService {
     bool startNow = true, String? referer, int? totalBytes, String? audioUrl, int? audioBytes,
     String? videoId, String? videoItag, String? audioItag, bool audioOnly = false,
     Map<String, String>? headers,
+    List<int>? selectedFileIndices,
   }) async {
     try {
       await setMaxConcurrentDownloads(DownloadPreferencesService.instance.maxConcurrent);
@@ -177,7 +218,7 @@ class DownloadService {
     final vId = videoId ?? YoutubeGrabberService.extractVideoId(url, referer: referer);
     final isYt = vId != null || url.contains('googlevideo.com') || audioUrl != null;
 
-    if (isYt && vId != null) {
+    if (isYt && vId != null && !audioOnly) {
       final pending = _YouTubePending(
         vId, videoItag ?? '18', audioItag, destinationPath, url, referer, totalBytes ?? 0, startNow,
         providedAudioUrl: audioUrl, providedAudioBytes: audioBytes ?? 0,
@@ -193,6 +234,7 @@ class DownloadService {
         'taskId': taskId, 'url': url, 'destinationPath': destinationPath, 'segmentsCount': segmentsCount,
         'startNow': startNow, 'referer': ?referer, 'totalBytes': ?totalBytes, 'audioUrl': ?audioUrl, 'audioBytes': ?audioBytes,
         if (headers != null && headers.isNotEmpty) 'requestHeaders': headers,
+        'selectedFileIndices': ?selectedFileIndices,
       });
       return success ?? false;
     } catch (e) {
@@ -228,6 +270,20 @@ class DownloadService {
       return raw.map((e) => Map<String, dynamic>.from(e as Map)).toList();
     } catch (_) {
       return const [];
+    }
+  }
+
+  Future<TorrentInspection?> inspectTorrent(String url, {String? referer, Map<String, String>? headers}) async {
+    try {
+      final raw = await _methodChannel.invokeMapMethod<String, dynamic>('inspectTorrent', {
+        'url': url,
+        'referer': ?referer,
+        if (headers != null && headers.isNotEmpty) 'headers': headers,
+      });
+      if (raw == null) return null;
+      return TorrentInspection.fromMap(raw);
+    } catch (_) {
+      return null;
     }
   }
   Future<bool> pauseDownload(String taskId) async {
@@ -313,6 +369,26 @@ class DownloadService {
     return (await _methodChannel.invokeMethod<bool>('failDownload', {'taskId': taskId, 'reason': reason})) ?? false;
   }
   Future<bool> updateTaskUrls({required String taskId, required String newUrl, String? newAudioUrl}) async => (await _methodChannel.invokeMethod<bool>('updateTaskUrls', {'taskId': taskId, 'newUrl': newUrl, 'newAudioUrl': newAudioUrl})) ?? false;
+
+  Future<List<Map<String, dynamic>>> listDownloadedFiles(String path) async {
+    if (path.trim().isEmpty) return const [];
+    try {
+      final raw = await _methodChannel.invokeMethod<List<dynamic>>('listDownloadedFiles', {'path': path});
+      if (raw == null) return const [];
+      return raw.whereType<Map<dynamic, dynamic>>().map((e) => Map<String, dynamic>.from(e)).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<bool> shareFiles(List<String> paths, {String? title}) async {
+    if (paths.isEmpty) return false;
+    try {
+      return (await _methodChannel.invokeMethod<bool>('shareFiles', {'paths': paths, 'title': title})) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 
   Future<List<DownloadTask>> getActiveTasks() async {
     final pendingTasks = _ytPending.entries.map((e) => _pendingTask(e.value, e.key, e.value.startNow ? DownloadStatus.connecting : DownloadStatus.paused)).toList();

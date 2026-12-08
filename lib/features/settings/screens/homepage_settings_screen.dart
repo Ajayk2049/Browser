@@ -16,7 +16,7 @@ class HomepageSettingsScreen extends StatelessWidget {
       context.push('/settings/homepage/startup');
     } else {
       Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const StartupSettingsScreen()),
+        MaterialPageRoute<void>(builder: (_) => const StartupSettingsScreen()),
       );
     }
   }
@@ -125,7 +125,7 @@ class HomepageSettingsScreen extends StatelessWidget {
       child: Switch(
         value: value,
         onChanged: onChanged,
-        activeColor: isDark ? Colors.white : const Color(0xFF0F172A),
+        activeThumbColor: isDark ? Colors.white : const Color(0xFF0F172A),
         activeTrackColor: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
         inactiveThumbColor: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
         inactiveTrackColor: isDark ? const Color(0xFF1E2433) : const Color(0xFFF1F5F9),

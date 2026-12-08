@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../models/web_extension_item.dart';
 import '../services/web_extension_service.dart';
 import '../widgets/extension_row_tile.dart';

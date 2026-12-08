@@ -1,9 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../../theme/tokens/app_spacing.dart';
-import '../../../theme/tokens/app_typography.dart';
 import '../models/download_task.dart';
 import '../services/download_preferences_service.dart';
 import '../services/download_service.dart';

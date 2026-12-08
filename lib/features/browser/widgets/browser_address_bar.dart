@@ -51,10 +51,12 @@ class _BrowserAddressBarState extends State<BrowserAddressBar> {
   FocusNode? _ownedFocusNode;
   FocusNode get _focusNode => widget.focusNode ?? (_ownedFocusNode ??= FocusNode());
   final LayerLink _layerLink = LayerLink();
+  final GlobalKey _textFieldKey = GlobalKey();
   final Object _tapRegionGroupId = Object();
   OverlayEntry? _overlayEntry;
   List<SearchSuggestionItem> _suggestions = [];
   Timer? _debounceTimer;
+  int _suggestionRequestId = 0;
   bool _wasFocused = false;
   bool _pendingSelectAll = false;
   bool _didSubmit = false;
@@ -103,6 +105,7 @@ class _BrowserAddressBarState extends State<BrowserAddressBar> {
       }
     } else if (lostFocus) {
       _pendingSelectAll = false;
+      _suggestionRequestId++;
       _debounceTimer?.cancel();
       _removeOverlay();
       if (!_didSubmit && widget.controller.text != _textBeforeFocus) {
@@ -112,8 +115,29 @@ class _BrowserAddressBarState extends State<BrowserAddressBar> {
     if (mounted) setState(() {});
   }
 
+  EditableTextState? _findEditableTextState() {
+    final root = _textFieldKey.currentContext;
+    if (root is! Element) return null;
+    EditableTextState? found;
+    void visit(Element element) {
+      if (found != null) return;
+      if (element is StatefulElement && element.state is EditableTextState) {
+        found = element.state as EditableTextState;
+        return;
+      }
+      element.visitChildren(visit);
+    }
+    root.visitChildren(visit);
+    return found;
+  }
+
   void _selectAllIfFocused() {
-    if (mounted && _focusNode.hasFocus && widget.controller.text.isNotEmpty) {
+    if (!mounted || !_focusNode.hasFocus || widget.controller.text.isEmpty) return;
+    final editable = _findEditableTextState();
+    if (editable != null && editable.mounted) {
+      editable.selectAll(SelectionChangedCause.longPress);
+      editable.showToolbar();
+    } else {
       widget.controller.selection = TextSelection(
         baseOffset: 0,
         extentOffset: widget.controller.text.length,
@@ -143,8 +167,18 @@ class _BrowserAddressBarState extends State<BrowserAddressBar> {
       _removeOverlay();
       return;
     }
-    final items = await SearchSuggestionsService.instance.getSuggestions(text, widget.selectedEngine);
-    if (!mounted || !_focusNode.hasFocus) return;
+    final requestId = ++_suggestionRequestId;
+    final items = await SearchSuggestionsService.instance.getSuggestions(
+      text,
+      widget.selectedEngine,
+      includeRemote: !widget.isPrivate,
+    );
+    if (!mounted ||
+        !_focusNode.hasFocus ||
+        requestId != _suggestionRequestId ||
+        widget.controller.text != text) {
+      return;
+    }
     _suggestions = items;
     if (_suggestions.isNotEmpty) {
       _showOverlay();
@@ -155,6 +189,7 @@ class _BrowserAddressBarState extends State<BrowserAddressBar> {
 
   void _submitInput(String raw) {
     _didSubmit = true;
+    _suggestionRequestId++;
     _debounceTimer?.cancel();
     _removeOverlay();
     _focusNode.unfocus();
@@ -257,6 +292,7 @@ class _BrowserAddressBarState extends State<BrowserAddressBar> {
                       const SizedBox(width: 4),
                       Expanded(
                         child: TextField(
+                          key: _textFieldKey,
                           controller: widget.controller,
                           focusNode: _focusNode,
                           keyboardType: TextInputType.url,

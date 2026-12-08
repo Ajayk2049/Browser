@@ -58,7 +58,7 @@ class ManageSearchEnginesScreen extends StatelessWidget {
                   physics: const NeverScrollableScrollPhysics(),
                   buildDefaultDragHandles: false,
                   itemCount: active.length,
-                  onReorder: (oldIndex, newIndex) =>
+                  onReorderItem: (oldIndex, newIndex) =>
                       SearchEngineSettingsService.instance.reorderEngines(oldIndex, newIndex),
                   itemBuilder: (context, index) {
                     final engine = active[index];

@@ -47,7 +47,7 @@ class UrlMetadataHelper {
       final dio = DioClient.instance;
       final opt = Options(
         headers: <String, dynamic>{
-          if (headers != null) ...headers,
+          ...?headers,
           'Range': 'bytes=0-0',
           'User-Agent': headers?['User-Agent'] ?? 'Mozilla/5.0 (Android; Mobile; rv:144.0) Gecko/144.0 Firefox/144.0',
           'Accept': '*/*',

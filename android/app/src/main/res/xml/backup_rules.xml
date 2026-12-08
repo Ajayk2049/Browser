@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Auto Backup policy. Only user preferences, bookmarks and quick links are
+    backed up. Browsing history, tab sessions, site permissions, the Gecko
+    profile and the download database are intentionally excluded.
+-->
+<full-backup-content>
+    <include domain="root" path="bookmarks.json" />
+    <include domain="root" path="bookmark_folders.json" />
+    <include domain="root" path="quick_links.json" />
+    <include domain="root" path="appearance_settings.json" />
+    <include domain="root" path="browser_behavior_settings.json" />
+    <include domain="root" path="homepage_settings.json" />
+    <include domain="root" path="search_engine_settings.json" />
+    <include domain="root" path="tab_settings.json" />
+    <include domain="root" path="download_preferences.json" />
+    <include domain="root" path="onboarding_state.json" />
+    <include domain="sharedpref" path="ext_prefs.xml" />
+
+    <!-- Defense in depth: never back up browsing state even if a future
+         include rule is added for the same domain. -->
+    <exclude domain="root" path="history.json" />
+    <exclude domain="root" path="tabs_session.json" />
+    <exclude domain="root" path="site_permissions.json" />
+    <exclude domain="root" path="mozilla" />
+    <exclude domain="file" path="mozilla" />
+    <exclude domain="database" path="downloads.db" />
+</full-backup-content>

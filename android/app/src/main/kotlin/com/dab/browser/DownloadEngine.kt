@@ -50,7 +50,7 @@ class DownloadEngine(
                 }
             } catch (_: CancellationException) {} catch (e: LinkExpiredException) {
                 Log.w("DLREFRESH", "engine: emitted LINK_EXPIRED for ${task.id}")
-                commitActiveElapsed(); task.status = DownloadStatus.LINK_EXPIRED; task.errorMessage = "LINK_EXPIRED"; task.speedBytesPerSec = 0L; onSaveSegments?.invoke(task.segments); onProgressUpdate(task)
+                commitActiveElapsed(); task.status = DownloadStatus.LINK_EXPIRED; task.errorMessage = "LINK_EXPIRED"; task.speedBytesPerSec = 0L; onSaveSegments?.invoke(task.snapshotSegments()); onProgressUpdate(task)
             } catch (e: Exception) {
                 commitActiveElapsed(); task.status = DownloadStatus.FAILED; val msg = e.message ?: "Download failed"
                 task.errorMessage = if (msg.contains("403") || msg.contains("410")) "Download link expired — refresh link" else msg
@@ -65,8 +65,7 @@ class DownloadEngine(
         Log.w("DLREFRESH", "Range rejected for ${task.id}; falling back to single-threaded")
         task.forceSingleThread = true
         task.supportsRanges = false
-        task.segments.clear()
-        task.segments.add(DownloadSegment(0, 0, if (streamLen > 0) streamLen - 1 else Long.MAX_VALUE))
+        task.replaceSegments(listOf(DownloadSegment(0, 0, if (streamLen > 0) streamLen - 1 else Long.MAX_VALUE)))
         task.downloadedBytes = 0L
         audioDownloadedBytes.set(0L)
         try { File("${task.destinationPath}.part").delete() } catch (_: Exception) {}
@@ -74,7 +73,7 @@ class DownloadEngine(
         task.status = DownloadStatus.CONNECTING
         onProgressUpdate(task)
     }
-    fun pause() { isPaused.set(true); downloadJob?.cancel(); commitActiveElapsed(); task.status = DownloadStatus.PAUSED; task.speedBytesPerSec = 0L; onSaveSegments?.invoke(task.segments); onProgressUpdate(task) }
+    fun pause() { isPaused.set(true); downloadJob?.cancel(); commitActiveElapsed(); task.status = DownloadStatus.PAUSED; task.speedBytesPerSec = 0L; onSaveSegments?.invoke(task.snapshotSegments()); onProgressUpdate(task) }
     fun cancel() {
         isCanceled.set(true); downloadJob?.cancel(); commitActiveElapsed(); task.status = DownloadStatus.CANCELED; task.speedBytesPerSec = 0L
         try {
@@ -97,7 +96,7 @@ class DownloadEngine(
             } finally { speedTracker.cancel() }
             return@withContext
         }
-        if (task.totalBytes <= 0 || task.segments.isEmpty() || task.finalUrl == null) {
+        if (task.totalBytes <= 0 || task.snapshotSegments().isEmpty() || task.finalUrl == null) {
             if (!isYt || task.totalBytes <= 0) {
                 val probe = DownloadHttpHelper.probeUrl(task.finalUrl ?: task.url, task.referer, extraHeaders)
                 task.finalUrl = probe.finalUrl; task.resolvedContentType = probe.contentType
@@ -121,7 +120,7 @@ class DownloadEngine(
                 if (probe.contentType?.contains("text/html") == true && !task.destinationPath.endsWith(".html", true) && !task.destinationPath.endsWith(".htm", true)) throw Exception("Server returned a webpage instead of a file.")
             } else task.finalUrl = task.url
             val streamLen = if (task.audioBytes > 0 && task.totalBytes > task.audioBytes) task.totalBytes - task.audioBytes else task.totalBytes
-            if (!isYt && streamLen > 0) partitionSegments(streamLen, task.segmentsCount) else { task.segments.clear(); task.segments.add(DownloadSegment(0, 0, if (streamLen > 0) streamLen - 1 else Long.MAX_VALUE)) }
+            if (!isYt && streamLen > 0) partitionSegments(streamLen, task.segmentsCount) else task.replaceSegments(listOf(DownloadSegment(0, 0, if (streamLen > 0) streamLen - 1 else Long.MAX_VALUE)))
         }
 
         val destFile = File(task.destinationPath); val partFile = File("${task.destinationPath}.part"); destFile.parentFile?.mkdirs()
@@ -139,7 +138,7 @@ class DownloadEngine(
         val rangeUnsupported = AtomicReference<RangeUnsupportedException?>(null)
         try {
             supervisorScope {
-                for (segment in task.segments) {
+                for (segment in task.snapshotSegments()) {
                     if (segment.isFinished || isPaused.get() || isCanceled.get() || rangeUnsupported.get() != null) continue
                     if (isPaused.get() || isCanceled.get() || rangeUnsupported.get() != null) break
                     activeJobs.add(launch {
@@ -170,7 +169,7 @@ class DownloadEngine(
             }
             rangeUnsupported.get()?.let { throw it }
             if (task.status == DownloadStatus.LINK_EXPIRED || task.status == DownloadStatus.FAILED) return@withContext
-            if (!isPaused.get() && !isCanceled.get() && task.segments.isNotEmpty() && task.segments.all { it.isFinished }) {
+            if (!isPaused.get() && !isCanceled.get() && task.allSegmentsFinished()) {
                 synchronized(raf) { try { raf.close() } catch (_: Exception) {} }
                 if (audioPart != null) {
                     if (!audioOk) throw Exception("Failed to download audio track")
@@ -224,7 +223,9 @@ class DownloadEngine(
                         false
                     }
                 },
-                onZeroProgressLimit = { audioEofCompleted = true },
+                onZeroProgressLimit = {
+                    throw Exception("Audio stream ended prematurely before the expected length was received")
+                },
             )
             destFile.exists() && destFile.length() > 0 && (totalAudio <= 0 || destFile.length() >= totalAudio)
         } finally { try { raf.close() } catch (_: Exception) {} }
@@ -235,7 +236,7 @@ class DownloadEngine(
         commitActiveElapsed()
         if (e is LinkExpiredException) {
             task.status = DownloadStatus.LINK_EXPIRED; task.errorMessage = "LINK_EXPIRED"; task.speedBytesPerSec = 0L
-            onSaveSegments?.invoke(task.segments); onProgressUpdate(task); workerScope.cancel()
+            onSaveSegments?.invoke(task.snapshotSegments()); onProgressUpdate(task); workerScope.cancel()
         } else {
             task.status = DownloadStatus.FAILED; val msg = e.message ?: "Download failed"
             task.errorMessage = if (msg.contains("403") || msg.contains("410")) "Download link expired — refresh link" else msg
@@ -302,11 +303,7 @@ class DownloadEngine(
                 }
             },
             onZeroProgressLimit = {
-                if (segment.downloadedBytes > 0 && segment.endByte != Long.MAX_VALUE) {
-                    segment.downloadedBytes = segment.totalBytes
-                } else {
-                    throw Exception("Stream ended prematurely with no data (HTTP stream repeatedly empty)")
-                }
+                throw Exception("Stream ended prematurely before the expected byte range was received")
             },
         )
     }
@@ -434,16 +431,16 @@ class DownloadEngine(
     private suspend fun trackSpeed() {
         var lastBytes = task.downloadedBytes; var lastTime = System.currentTimeMillis()
         while (true) {
-            delay(250); val now = System.currentTimeMillis(); val cur = task.downloadedBytes; val el = (now - lastTime) / 1000.0
+            delay(1000); val now = System.currentTimeMillis(); val cur = task.downloadedBytes; val el = (now - lastTime) / 1000.0
             if (el > 0) task.speedBytesPerSec = ((cur - lastBytes) / el).toLong().coerceAtLeast(0L)
             lastBytes = cur; lastTime = now; if (task.status == DownloadStatus.DOWNLOADING) onProgressUpdate(task)
         }
     }
 
     private fun partitionSegments(total: Long, count: Int) {
-        task.segments.clear(); val isYt = task.url.contains("googlevideo.com") || task.audioUrl != null
+        val isYt = task.url.contains("googlevideo.com") || task.audioUrl != null
         val cnt = if (task.forceSingleThread || task.supportsRanges == false || isYt || total < 5 * 1024 * 1024) 1 else count.coerceIn(1, 16)
         val chunk = total / cnt
-        for (i in 0 until cnt) task.segments.add(DownloadSegment(i, i * chunk, if (i == cnt - 1) total - 1 else ((i + 1) * chunk - 1)))
+        task.replaceSegments(List(cnt) { i -> DownloadSegment(i, i * chunk, if (i == cnt - 1) total - 1 else ((i + 1) * chunk - 1)) })
     }
 }

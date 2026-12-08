@@ -314,7 +314,7 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
       );
 
   void _moveSelectedDialog(BookmarksService service) {
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (ctx) => SimpleDialog(
         title: const Text('Move to Folder'),

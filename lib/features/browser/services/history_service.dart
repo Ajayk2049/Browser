@@ -40,7 +40,7 @@ class HistoryService extends ChangeNotifier {
       }
       if (path == '/') path = '';
 
-      var query = uri.hasQuery ? '?${uri.query}' : '';
+      final query = uri.hasQuery ? '?${uri.query}' : '';
       return '${uri.scheme.toLowerCase()}://${uri.host.toLowerCase()}${uri.hasPort ? ':${uri.port}' : ''}$path$query';
     } catch (_) {
       var u = raw.trim().toLowerCase();
@@ -66,8 +66,9 @@ class HistoryService extends ChangeNotifier {
     if (_isInitialized) return;
     _isInitialized = true;
     try {
-      final content = await StoragePersistenceHelper.readInternalOnly(_fileName) ??
-          await StoragePersistenceHelper.readData(_fileName);
+      // History is internal-only; remove any legacy shared-storage mirror.
+      await StoragePersistenceHelper.deleteExternalBackup(_fileName);
+      final content = await StoragePersistenceHelper.readInternalOnly(_fileName);
       if (content != null && content.trim().isNotEmpty) {
         final decoded = jsonDecode(content) as List<dynamic>;
         _items.clear();

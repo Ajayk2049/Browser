@@ -54,6 +54,7 @@ data class DownloadTask(
     @Volatile var requestHeaders: String? = null,
     @Volatile var supportsRanges: Boolean? = null,
     @Volatile var forceSingleThread: Boolean = false,
+    @Volatile var selectedFileIndicesJson: String? = null,
     @Volatile var createdAtMs: Long = System.currentTimeMillis(),
     val segments: MutableList<DownloadSegment> = mutableListOf()
 ) {
@@ -71,6 +72,20 @@ data class DownloadTask(
             return ((elapsedMs + live) / 1000L).coerceAtLeast(0L)
         }
 
+    fun snapshotSegments(): List<DownloadSegment> = synchronized(segments) { segments.toList() }
+
+    fun replaceSegments(newSegments: List<DownloadSegment>) = synchronized(segments) {
+        segments.clear()
+        segments.addAll(newSegments)
+    }
+
+    fun clearSegments() = synchronized(segments) { segments.clear() }
+
+    fun addSegment(segment: DownloadSegment) = synchronized(segments) { segments.add(segment) }
+
+    fun allSegmentsFinished(): Boolean =
+        synchronized(segments) { segments.isNotEmpty() && segments.all { it.isFinished } }
+
     fun toMap(): Map<String, Any?> {
         val segmentList = synchronized(segments) {
             segments.map { seg ->
@@ -79,11 +94,12 @@ data class DownloadTask(
                 } else 0.0
             }
         }
+        val liveSegmentCount = synchronized(segments) { segments.size }
         return mapOf(
             "id" to id,
             "url" to url,
             "destinationPath" to destinationPath,
-            "segmentsCount" to (if (segments.isNotEmpty()) segments.size else segmentsCount),
+            "segmentsCount" to (if (liveSegmentCount > 0) liveSegmentCount else segmentsCount),
             "totalBytes" to totalBytes,
             "downloadedBytes" to downloadedBytes,
             "speedBytesPerSec" to speedBytesPerSec,
@@ -105,6 +121,7 @@ data class DownloadTask(
             "audioBytes" to audioBytes,
             "requestHeaders" to requestHeaders,
             "supportsRanges" to supportsRanges,
+            "selectedFileIndices" to selectedFileIndicesJson,
             "createdAtMs" to createdAtMs,
             "segmentProgresses" to segmentList
         )

@@ -1,6 +1,8 @@
 package com.dab.browser
 
+import android.content.Context
 import kotlinx.coroutines.*
+import org.libtorrent4j.Priority
 import org.libtorrent4j.Sha1Hash
 import org.libtorrent4j.TorrentHandle
 import org.libtorrent4j.TorrentInfo
@@ -12,9 +14,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Real BitTorrent & Magnet engine powered by libtorrent4j.
- * Complies with rules.md §13, §26.5, §29.2 (< 250 lines).
+ * Complies with rules.md §13, §26.5, §29.2 (< 300 lines).
  */
 class TorrentEngine(
+    private val context: Context,
     val task: DownloadTask,
     private val onProgressUpdate: (DownloadTask) -> Unit
 ) {
@@ -118,24 +121,40 @@ class TorrentEngine(
         val saveDir = destFile.parentFile ?: File("/storage/emulated/0/Download/Dab Browser")
         saveDir.mkdirs()
 
-        val magnet = parseMagnet(task.url)
-        val sha1: Sha1Hash? = if (magnet.infoHash.length == 40) {
-            try { Sha1Hash.parseHex(magnet.infoHash) } catch (_: Exception) { null }
+        val selectedSet = parseSelectedIndices(task.selectedFileIndicesJson)
+        val cachedMag = if (task.url.startsWith("magnet:", true)) {
+            TorrentMetadataHelper.cachedMagnetFile(context, task.url)
         } else null
+        val resolvedTi = when {
+            cachedMag != null -> runCatching { TorrentInfo(cachedMag) }.getOrNull()
+            !task.url.startsWith("magnet:", true) -> TorrentMetadataHelper.resolveTorrentInfo(context, task.url, task.referer)?.first
+            else -> null
+        }
 
+        val sha1: Sha1Hash? = resolvedTi?.infoHash() ?: run {
+            val magnet = parseMagnet(task.url)
+            if (magnet.infoHash.length == 40) {
+                try { Sha1Hash.parseHex(magnet.infoHash) } catch (_: Exception) { null }
+            } else null
+        }
+
+        var prioritiesApplied = false
         var th = if (sha1 != null) session.find(sha1) else null
         if (th == null || !th.isValid) {
-            if (task.url.startsWith("magnet:", true)) {
-                session.download(task.url, saveDir, torrent_flags_t())
-            } else if (task.url.endsWith(".torrent", true)) {
-                val tFile = File(task.url)
-                if (tFile.exists()) {
-                    session.download(TorrentInfo(tFile), saveDir)
+            if (resolvedTi != null) {
+                val priorities = if (selectedSet != null) {
+                    Array(resolvedTi.numFiles()) { idx -> if (selectedSet.contains(idx)) Priority.DEFAULT else Priority.IGNORE }
+                } else null
+                if (priorities != null) {
+                    session.download(resolvedTi, saveDir, null, priorities, null, torrent_flags_t())
+                    prioritiesApplied = true
                 } else {
-                    session.download(task.url, saveDir, torrent_flags_t())
+                    session.download(resolvedTi, saveDir)
                 }
-            } else {
+            } else if (task.url.startsWith("magnet:", true)) {
                 session.download(task.url, saveDir, torrent_flags_t())
+            } else {
+                throw Exception("Could not open torrent metadata")
             }
 
             for (i in 0 until 60) {
@@ -146,7 +165,7 @@ class TorrentEngine(
             }
         }
 
-        if (th == null || !th.isValid) throw Exception("Failed to start torrent session for magnet")
+        if (th == null || !th.isValid) throw Exception("Failed to start torrent session")
         handle = th
         val dlLimit = if (task.speedLimitBytesPerSec > 0) task.speedLimitBytesPerSec else DownloadService.globalSpeedLimitBytesPerSec
         val ulLimit = if (task.uploadLimitBytesPerSec > 0) task.uploadLimitBytesPerSec else DownloadService.globalUploadLimitBytesPerSec
@@ -163,7 +182,7 @@ class TorrentEngine(
 
         var completed = false
         while (!completed && !isPaused.get() && !isCanceled.get()) {
-            delay(500)
+            delay(1000)
             if (!th.isValid) break
             val status = th.status()
 
@@ -173,7 +192,17 @@ class TorrentEngine(
 
             val tf = try { th.torrentFile() } catch (_: Exception) { null }
             if (tf != null) {
-                if (task.totalBytes <= 0) task.totalBytes = tf.totalSize()
+                if (!prioritiesApplied && selectedSet != null) {
+                    val p = Array(tf.numFiles()) { idx -> if (selectedSet.contains(idx)) Priority.DEFAULT else Priority.IGNORE }
+                    try { th.prioritizeFiles(p) } catch (_: Exception) {}
+                    prioritiesApplied = true
+                }
+                val wanted = status.totalWanted()
+                if (selectedSet != null && wanted > 0) {
+                    task.totalBytes = wanted
+                } else if (task.totalBytes <= 0) {
+                    task.totalBytes = wanted.takeIf { it > 0 } ?: tf.totalSize()
+                }
                 val realName = tf.name()
                 if (realName.isNotEmpty() && destFile.name != realName) {
                     task.destinationPath = File(saveDir, realName).absolutePath
@@ -183,7 +212,7 @@ class TorrentEngine(
                 if (wanted > 0) task.totalBytes = wanted
             }
 
-            val done = status.totalDone()
+            val done = if (selectedSet != null) status.totalWantedDone() else status.totalDone()
             task.downloadedBytes = done
             task.speedBytesPerSec = status.downloadRate().toLong().coerceAtLeast(0L)
             task.uploadSpeedBytesPerSec = status.uploadRate().toLong().coerceAtLeast(0L)
@@ -223,7 +252,15 @@ class TorrentEngine(
     companion object {
         fun isMagnetOrTorrent(url: String): Boolean {
             val lower = url.lowercase().trim()
-            return lower.startsWith("magnet:") || lower.endsWith(".torrent")
+            val clean = lower.substringBefore('?').substringBefore('#')
+            return clean.startsWith("magnet:") || clean.endsWith(".torrent") || lower.contains(".torrent")
+        }
+
+        private fun parseSelectedIndices(raw: String?): Set<Int>? {
+            if (raw.isNullOrBlank()) return null
+            val cleaned = raw.trim().removePrefix("[").removeSuffix("]")
+            if (cleaned.isBlank()) return null
+            return cleaned.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet().takeIf { it.isNotEmpty() }
         }
 
         fun parseMagnet(url: String): MagnetInfo {

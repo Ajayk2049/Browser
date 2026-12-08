@@ -183,7 +183,7 @@ class _MediaGrabberSheetState extends State<MediaGrabberSheet> {
                         controller: scrollController,
                         padding: const EdgeInsets.all(AppSpacing.x4),
                         itemCount: items.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.x2),
+                        separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.x2),
                         itemBuilder: (context, index) {
                           final item = items[index];
                           return Container(

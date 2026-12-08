@@ -20,6 +20,8 @@ class ExtensionManager(
     companion object {
         private const val SNIFFER_ID = "media-sniffer@dab.browser"
         private const val SNIFFER_APP = "dab.sniffer"
+        private const val BUNDLED_EXTENSION_PREFIX = "resource://android/assets/extensions/"
+        private val TRUSTED_AUTO_APPROVE_IDS = setOf("ublock0@raymondhill.net")
 
         @Volatile
         private var shared: ExtensionManager? = null
@@ -326,8 +328,9 @@ class ExtensionManager(
                 ext: WebExtension, perms: Array<out String>, origins: Array<out String>, data: Array<out String>
             ): GeckoResult<WebExtension.PermissionPromptResponse>? {
                 Log.i("ExtDebug", "Prompt requested: id=${ext.id}, perms=${perms.toList()}, origins=${origins.toList()}")
-                if (ext.location.startsWith("resource://") || ext.location.contains(context.cacheDir.name) ||
-                    ext.id.contains("uBlock", ignoreCase = true) || ext.location.contains("ublock", ignoreCase = true)) {
+                val isBundled = ext.location.startsWith(BUNDLED_EXTENSION_PREFIX, ignoreCase = true)
+                val isTrustedId = TRUSTED_AUTO_APPROVE_IDS.contains(ext.id.lowercase())
+                if (isBundled || isTrustedId) {
                     Log.i("ExtDebug", "Auto-approving install permissions for ${ext.id}")
                     return GeckoResult.fromValue(WebExtension.PermissionPromptResponse(true, true, true))
                 }

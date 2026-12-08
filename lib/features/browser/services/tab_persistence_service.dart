@@ -63,7 +63,10 @@ class TabPersistenceService {
   /// Loads saved tabs, optionally pruning any inactive tab older than [autoCloseAfterDays].
   Future<TabSessionSnapshot> loadSession({int? autoCloseAfterDays, DateTime? now}) async {
     try {
-      final content = await StoragePersistenceHelper.readData(_fileName);
+      // Older builds mirrored this file to shared storage. It contains browsing
+      // URLs, so discard the legacy mirror rather than restore it.
+      await StoragePersistenceHelper.deleteExternalBackup(_fileName);
+      final content = await StoragePersistenceHelper.readInternalOnly(_fileName);
       if (content == null || content.isEmpty) return const TabSessionSnapshot();
 
       final decoded = jsonDecode(content);
@@ -117,7 +120,7 @@ class TabPersistenceService {
         'activeTabUrl': activeTabUrl,
         'tabs': valid.map((t) => t.toJson()).toList(),
       };
-      await StoragePersistenceHelper.writeData(_fileName, jsonEncode(payload));
+      await StoragePersistenceHelper.writeData(_fileName, jsonEncode(payload), mirrorToExternal: false);
     } catch (e) {
       debugPrint('TabPersistenceService.saveSession error: $e');
     }

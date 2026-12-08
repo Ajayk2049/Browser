@@ -28,9 +28,33 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class MainActivity : FlutterActivity() {
     companion object {
+        const val EXTRA_RESOLVED_EXTERNAL_URL = "com.dab.browser.EXTRA_RESOLVED_EXTERNAL_URL"
         private val nextRequestCode = AtomicInteger(4000)
         private val pendingActivityResults = ConcurrentHashMap<Int, (Int, Intent?) -> Unit>()
         private val pendingPermissionRequests = ConcurrentHashMap<Int, (Boolean) -> Unit>()
+
+        fun extractIncomingIntentUrl(context: Context, intent: Intent?): String? {
+            if (intent?.action != Intent.ACTION_VIEW) return null
+            val preResolved = intent.getStringExtra(EXTRA_RESOLVED_EXTERNAL_URL)?.trim()
+            if (!preResolved.isNullOrEmpty()) return preResolved
+            val uri = intent.data ?: return null
+            val url = intent.dataString?.trim() ?: uri.toString().trim()
+            if (url.startsWith("http://", true) ||
+                url.startsWith("https://", true) ||
+                url.startsWith("magnet:", true)
+            ) {
+                return url
+            }
+            val scheme = uri.scheme?.lowercase()
+            if (scheme == "file") {
+                val path = uri.path ?: return null
+                return if (path.lowercase().endsWith(".torrent")) path else null
+            }
+            if (scheme == "content") {
+                return TorrentMetadataHelper.extractContentTorrentIfApplicable(context, uri, intent.type)
+            }
+            return null
+        }
 
         fun launchActivityForResult(
             activity: android.app.Activity,
@@ -92,7 +116,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        extractBrowsableUrl(intent)?.let { pendingExternalUrl = it }
+        extractIncomingIntentUrl(applicationContext, intent)?.let { pendingExternalUrl = it }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -130,25 +154,38 @@ class MainActivity : FlutterActivity() {
                         is Map<*, *> -> org.json.JSONObject(rawHeaders.filterKeys { it != null }.mapKeys { it.key.toString() }.mapValues { it.value?.toString() ?: "" }).toString()
                         else -> null
                     }
+                    val rawSelected = call.argument<List<*>>("selectedFileIndices")
+                    val selectedFilesStr = rawSelected?.mapNotNull { (it as? Number)?.toInt() }?.joinToString(",")
                     if (id.isNotEmpty() && url.isNotEmpty() && dest.isNotEmpty()) {
-                        if (downloadService != null) {
-                            downloadService?.startDownload(id, url, dest, segs, startNow, ref, totalBytes, audioUrl, audioBytes, reqHeadersJson)
+                        val bound = downloadService
+                        if (bound != null) {
+                            bound.startDownload(id, url, dest, segs, startNow, ref, totalBytes, audioUrl, audioBytes, reqHeadersJson, selectedFilesStr)
+                            result.success(true)
                         } else {
                             CoroutineScope(Dispatchers.Main).launch {
                                 for (i in 0 until 30) {
                                     if (downloadService != null) break
                                     delay(100)
                                 }
-                                downloadService?.startDownload(id, url, dest, segs, startNow, ref, totalBytes, audioUrl, audioBytes, reqHeadersJson)
+                                val service = downloadService
+                                if (service == null) {
+                                    result.success(false)
+                                } else {
+                                    service.startDownload(id, url, dest, segs, startNow, ref, totalBytes, audioUrl, audioBytes, reqHeadersJson, selectedFilesStr)
+                                    result.success(true)
+                                }
                             }
                         }
-                        result.success(true)
                     } else result.error("INVALID_ARGS", "Missing args", null)
                 }
                 "getPublicDownloadDirectory" -> {
                     val publicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                     val dabFolder = File(publicDir, "Dab Browser")
                     if (!dabFolder.exists()) dabFolder.mkdirs()
+                    for (sub in listOf("Videos", "Audio", "Documents", "Images", "Torrents", "Others")) {
+                        val subDir = File(dabFolder, sub)
+                        if (!subDir.exists()) subDir.mkdirs()
+                    }
                     result.success(dabFolder.absolutePath)
                 }
                 "requestStoragePermission" -> {
@@ -188,6 +225,18 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     } else result.success(emptyList<Map<String, Any?>>())
+                }
+                "inspectTorrent" -> {
+                    val url = call.argument<String>("url") ?: ""
+                    val ref = call.argument<String>("referer")
+                    val rawHeaders = call.argument<Map<*, *>>("headers")
+                    val extraHeaders = rawHeaders?.mapNotNull { (k, v) -> if (k is String && v != null) k to v.toString() else null }?.toMap() ?: emptyMap()
+                    if (url.isNotEmpty()) {
+                        CoroutineScope(Dispatchers.IO).launch {
+                            val meta = TorrentMetadataHelper.inspect(applicationContext, url, ref, extraHeaders)
+                            runOnUiThread { result.success(meta) }
+                        }
+                    } else result.success(null)
                 }
                 "getDiskSpace" -> {
                     val path = call.argument<String>("path") ?: getExternalFilesDir(null)?.path ?: filesDir.path
@@ -285,6 +334,18 @@ class MainActivity : FlutterActivity() {
                         val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, url) }
                         startActivity(Intent.createChooser(send, "Share via").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); result.success(true)
                     } else result.error("INVALID_URL", "URL is empty", null)
+                }
+                "listDownloadedFiles" -> {
+                    val path = call.argument<String>("path") ?: ""
+                    CoroutineScope(Dispatchers.IO).launch {
+                        val files = DownloadShareHelper.listDownloadFiles(path)
+                        runOnUiThread { result.success(files) }
+                    }
+                }
+                "shareFiles" -> {
+                    val paths = call.argument<List<*>>("paths")?.mapNotNull { it as? String } ?: emptyList()
+                    val title = call.argument<String>("title")
+                    result.success(DownloadShareHelper.shareFiles(this, paths, title))
                 }
                 "getCacheSize" -> {
                     val cSize = getFolderSize(cacheDir) + getFolderSize(externalCacheDir)
@@ -503,7 +564,7 @@ class MainActivity : FlutterActivity() {
             nm?.cancel(9002)
             return
         }
-        val incomingUrl = extractBrowsableUrl(intent)
+        val incomingUrl = extractIncomingIntentUrl(applicationContext, intent)
         if (incomingUrl != null) {
             val ch = downloaderChannel
             if (ch != null) {
@@ -512,12 +573,6 @@ class MainActivity : FlutterActivity() {
                 pendingExternalUrl = incomingUrl
             }
         }
-    }
-
-    private fun extractBrowsableUrl(intent: Intent?): String? {
-        if (intent?.action != Intent.ACTION_VIEW) return null
-        val url = intent.dataString?.trim() ?: return null
-        return if (url.startsWith("http://", true) || url.startsWith("https://", true)) url else null
     }
 
     /**

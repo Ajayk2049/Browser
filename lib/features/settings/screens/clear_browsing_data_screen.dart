@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'dart:async';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../browser/services/history_service.dart';
 import '../widgets/clear_browsing_data_components.dart';
@@ -21,7 +22,6 @@ class _ClearBrowsingDataScreenState extends State<ClearBrowsingDataScreen> {
   bool _clearHistory = true;
   bool _clearCookies = true;
   bool _clearCache = true;
-  bool _clearPasswords = false;
 
   int _cacheSizeBytes = 0;
   bool _isClearing = false;
@@ -52,7 +52,7 @@ class _ClearBrowsingDataScreenState extends State<ClearBrowsingDataScreen> {
   }
 
   Future<void> _executeClearData() async {
-    if (!_clearHistory && !_clearCookies && !_clearCache && !_clearPasswords) {
+    if (!_clearHistory && !_clearCookies && !_clearCache) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please select at least one item to clear')),
       );
@@ -71,7 +71,6 @@ class _ClearBrowsingDataScreenState extends State<ClearBrowsingDataScreen> {
       await _channel.invokeMethod('clearBrowsingData', {
         'clearCookies': _clearCookies,
         'clearCache': _clearCache,
-        'clearPasswords': _clearPasswords,
       });
 
       await _fetchCacheSize();
@@ -86,7 +85,7 @@ class _ClearBrowsingDataScreenState extends State<ClearBrowsingDataScreen> {
             behavior: SnackBarBehavior.floating,
           ),
         );
-      Navigator.of(context).maybePop();
+      unawaited(Navigator.of(context).maybePop());
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -111,7 +110,7 @@ class _ClearBrowsingDataScreenState extends State<ClearBrowsingDataScreen> {
     final scaffoldBg = isDark ? const Color(0xFF0C0E14) : const Color(0xFFF8FAFC);
     final cardBg = isDark ? const Color(0xFF131722) : const Color(0xFFFFFFFF);
     final borderColor = isDark ? const Color(0xFF272E3F) : const Color(0xFFE2E8F0);
-    final headerColor = const Color(0xFF64748B);
+    const headerColor = Color(0xFF64748B);
     final primaryTextColor = isDark ? Colors.white : const Color(0xFF0F172A);
 
     return Scaffold(
@@ -125,7 +124,7 @@ class _ClearBrowsingDataScreenState extends State<ClearBrowsingDataScreen> {
         padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 32.0),
         children: [
           // 1. TIME RANGE
-          _buildSectionHeader('TIME RANGE', headerColor),
+          _buildSectionHeader('HISTORY TIME RANGE', headerColor),
           GestureDetector(
             onTap: () => _pickTimeRange(isDark),
             child: Container(
@@ -166,6 +165,14 @@ class _ClearBrowsingDataScreenState extends State<ClearBrowsingDataScreen> {
             ),
           ),
 
+          const Padding(
+            padding: EdgeInsets.only(left: 4.0, top: 8.0),
+            child: Text(
+              'Applies to browsing history only. Cookies and cache are always cleared completely.',
+              style: TextStyle(fontFamily: 'Inter', fontSize: 11.0, height: 1.4, color: Color(0xFF64748B)),
+            ),
+          ),
+
           const SizedBox(height: 24.0),
 
           // 2. DATA TO CLEAR
@@ -202,15 +209,6 @@ class _ClearBrowsingDataScreenState extends State<ClearBrowsingDataScreen> {
                   subtitle: 'Frees up ${_formatBytes(_cacheSizeBytes)} of storage',
                   value: _clearCache,
                   onChanged: (v) => setState(() => _clearCache = v),
-                  isDark: isDark,
-                  showDivider: true,
-                ),
-                ClearDataRowItem(
-                  icon: PhosphorIcons.key,
-                  title: 'Saved passwords',
-                  subtitle: 'None saved',
-                  value: _clearPasswords,
-                  onChanged: (v) => setState(() => _clearPasswords = v),
                   isDark: isDark,
                   showDivider: false,
                 ),

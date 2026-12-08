@@ -17,7 +17,16 @@ class BookmarksService extends ChangeNotifier {
   bool _isInitialized = false;
 
   List<BookmarkItem> get bookmarks => List.unmodifiable(_bookmarks);
-  
+
+  @visibleForTesting
+  void setBookmarksForTesting(List<BookmarkItem> bookmarks) {
+    _bookmarks
+      ..clear()
+      ..addAll(bookmarks);
+    _isInitialized = true;
+    notifyListeners();
+  }
+
   /// Returns 'All' first, followed by all user-created folders.
   List<BookmarkFolder> get folders => [allFolder, ..._userFolders];
   List<BookmarkFolder> get userFolders => List.unmodifiable(_userFolders);

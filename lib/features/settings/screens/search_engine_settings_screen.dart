@@ -17,7 +17,7 @@ class SearchEngineSettingsScreen extends StatelessWidget {
       context.push('/settings/search-engine/manage');
     } else {
       Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const ManageSearchEnginesScreen()),
+        MaterialPageRoute<void>(builder: (_) => const ManageSearchEnginesScreen()),
       );
     }
   }
@@ -187,7 +187,7 @@ class SearchEngineSettingsScreen extends StatelessWidget {
       child: Switch(
         value: value,
         onChanged: onChanged,
-        activeColor: isDark ? Colors.white : const Color(0xFF0F172A),
+        activeThumbColor: isDark ? Colors.white : const Color(0xFF0F172A),
         activeTrackColor: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
         inactiveThumbColor: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
         inactiveTrackColor: isDark ? const Color(0xFF1E2433) : const Color(0xFFF1F5F9),
@@ -197,23 +197,27 @@ class SearchEngineSettingsScreen extends StatelessWidget {
   }
 
   void _chooseSafeSearchDialog(BuildContext context, String current) {
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (ctx) => SimpleDialog(
         title: const Text('SafeSearch Filtering'),
         children: [
-          for (final opt in const ['Strict', 'Moderate', 'Off'])
-            RadioListTile<String>(
-              value: opt,
-              groupValue: current,
-              title: Text(opt),
-              onChanged: (val) {
-                if (val != null) {
-                  SearchEngineSettingsService.instance.updateSettings((c) => c.copyWith(safeSearchMode: val));
-                  Navigator.of(ctx).pop();
-                }
-              },
+          RadioGroup<String>(
+            groupValue: current,
+            onChanged: (val) {
+              if (val != null) {
+                SearchEngineSettingsService.instance.updateSettings((c) => c.copyWith(safeSearchMode: val));
+                Navigator.of(ctx).pop();
+              }
+            },
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final opt in const ['Strict', 'Moderate', 'Off'])
+                  RadioListTile<String>(value: opt, title: Text(opt)),
+              ],
             ),
+          ),
         ],
       ),
     );
@@ -222,7 +226,7 @@ class SearchEngineSettingsScreen extends StatelessWidget {
   void _addEngineDialog(BuildContext context, SearchEngineSettingsModel s) {
     final nameCtrl = TextEditingController(text: s.customEngineName);
     final urlCtrl = TextEditingController(text: s.customEngineUrl);
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Add Search Engine'),

@@ -291,7 +291,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   void _confirmWipeHistory(BuildContext context) {
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Wipe browsing history?'),

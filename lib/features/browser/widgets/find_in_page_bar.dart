@@ -61,7 +61,7 @@ class _FindInPageBarState extends State<FindInPageBar> {
     final cardBg = isDark ? const Color(0xFF131722) : const Color(0xFFFFFFFF);
     final borderColor = isDark ? const Color(0xFF272E3F) : const Color(0xFFE2E8F0);
     final primaryTextColor = isDark ? Colors.white : const Color(0xFF0F172A);
-    final secondaryTextColor = const Color(0xFF64748B);
+    const secondaryTextColor = Color(0xFF64748B);
     final hasMatches = widget.totalMatches > 0;
     final hasQuery = _controller.text.trim().isNotEmpty;
 
@@ -76,7 +76,7 @@ class _FindInPageBarState extends State<FindInPageBar> {
       ),
       child: Row(
         children: [
-          Icon(PhosphorIcons.magnifyingGlass, size: 18.0, color: secondaryTextColor),
+          const Icon(PhosphorIcons.magnifyingGlass, size: 18.0, color: secondaryTextColor),
           const SizedBox(width: 8.0),
           Expanded(
             child: TextField(

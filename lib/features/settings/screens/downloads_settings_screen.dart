@@ -38,7 +38,8 @@ class _DownloadsSettingsScreenState extends State<DownloadsSettingsScreen> {
       body: ListenableBuilder(
         listenable: prefs,
         builder: (context, _) {
-          final confirm = prefs.confirmBeforeDownload;
+          final confirmDirect = prefs.confirmBeforeDownload;
+          final confirmTorrent = prefs.confirmBeforeTorrent;
           return ListView(
             padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 32.0),
             children: [
@@ -47,12 +48,21 @@ class _DownloadsSettingsScreenState extends State<DownloadsSettingsScreen> {
                 items: [
                   SettingsRowItem(
                     icon: PhosphorIcons.downloadSimple,
-                    title: 'Download confirmation',
-                    subtitle: confirm
-                        ? 'Ask before starting downloads to review name & folder'
-                        : 'Start downloads automatically without asking',
-                    trailing: _buildSwitch(confirm, isDark, prefs.setConfirmBeforeDownload),
-                    onTap: () => prefs.setConfirmBeforeDownload(!confirm),
+                    title: 'Direct download confirmation',
+                    subtitle: confirmDirect
+                        ? 'Ask before starting files, videos & direct links'
+                        : 'Start direct downloads automatically without asking',
+                    trailing: _buildSwitch(confirmDirect, isDark, prefs.setConfirmBeforeDownload),
+                    onTap: () => prefs.setConfirmBeforeDownload(!confirmDirect),
+                  ),
+                  SettingsRowItem(
+                    icon: PhosphorIcons.magnet,
+                    title: 'Torrent & magnet confirmation',
+                    subtitle: confirmTorrent
+                        ? 'Ask to review torrent folder & pick files before starting'
+                        : 'Start magnet links & .torrent files automatically',
+                    trailing: _buildSwitch(confirmTorrent, isDark, prefs.setConfirmBeforeTorrent),
+                    onTap: () => prefs.setConfirmBeforeTorrent(!confirmTorrent),
                   ),
                 ],
               ),

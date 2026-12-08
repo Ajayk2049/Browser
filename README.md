@@ -141,6 +141,7 @@ The bundled **Media Sniffer 2.6** extension watches real page traffic and surfac
 | 🕶️ | **Private tabs** | Private history is not recorded, private Autofill saves are blocked, and all private tabs can be closed at once. |
 | 🧹 | **Clear browsing data** | Erase history, cookies, DOM storage, network cache and image cache, with selectable time ranges. |
 | 🌐 | **DNS-over-HTTPS** | The native downloader tries system DNS first, then falls back to Cloudflare DoH and Google DoH, caching successful and failed answers. |
+| ☁️ | **Limited backups** | Android Auto Backup is restricted to bookmarks, quick links and preferences. History, tab sessions, site permissions, the download database and the Gecko profile are excluded. |
 | 🔒 | **No root required** | GeckoView WebExtensions run inside the browser runtime, not through a rooted WebView hack. |
 
 ---
@@ -395,14 +396,25 @@ flutter run
 ### 5. Build a release APK
 
 ```bash
-flutter build apk --release
+flutter build apk --release --split-per-abi
 ```
 
-The APK is written under `build/app/outputs/flutter-apk/`. Release builds use R8 minification and resource shrinking, and are compiled without verbose network/probe logging.
+The APKs are written under `build/app/outputs/flutter-apk/`. Release builds use R8 minification and resource shrinking, and are compiled without verbose network/probe logging.
 
-> **Signing note:** the current Gradle config signs release builds with the debug keystore. Configure a production keystore before distributing the APK.
+> **Signing note:** add `android/key.properties` (see `android/key.properties.example`) or set the `DAB_KEYSTORE_*` environment variables before building. Without a keystore, release builds fall back to debug signing.
 
-### 6. Verify the project
+### 6. Publish an update manually
+
+There is no CI release worker: builds are signed and uploaded by hand, and the in-app updater reads the **latest GitHub Release**.
+
+1. Bump `version:` in `pubspec.yaml` (for example `1.0.1+2`). The number before `+` must match the release tag.
+2. Build with `--split-per-abi` (recommended) or build a universal APK.
+3. Create a GitHub Release with a tag such as `v1.0.1` and upload the APK files from `build/app/outputs/flutter-apk/`.
+4. Publish the release. **Settings → About → Dab Browser** will then offer the update and install the ABI-matched APK.
+
+> The updater compares the release tag against the installed version and prefers the APK matching the device ABI (falling back to a universal APK). Keep the tag and `pubspec.yaml` version in sync so the update is offered exactly once.
+
+### 7. Verify the project
 
 ```bash
 flutter analyze

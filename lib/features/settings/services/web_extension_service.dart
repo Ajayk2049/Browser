@@ -74,16 +74,6 @@ class WebExtensionService extends ChangeNotifier {
       downloadUrl: 'https://addons.mozilla.org/firefox/downloads/latest/darkreader/latest.xpi',
     ),
     WebExtensionItem(
-      id: 'video-bg-play@janh.de',
-      name: 'Video Background Play Fix',
-      version: '1.8.0',
-      description: 'Plays video and audio in the background on mobile websites.',
-      category: 'Streaming & Media',
-      rating: 4.6,
-      reviewsCount: '25k',
-      downloadUrl: 'https://addons.mozilla.org/firefox/downloads/latest/video-background-play-fix/latest.xpi',
-    ),
-    WebExtensionItem(
       id: '{7b1bf0b6-a1b9-42b0-b75d-252036438bdc}',
       name: 'YouTube High Definition',
       version: '85.0.0',

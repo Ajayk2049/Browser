@@ -2,4 +2,6 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="copied_images" path="copied_images/" />
     <cache-path name="shared_cache" path="." />
+    <files-path name="app_files" path="." />
+    <external-path name="public_downloads" path="Download/" />
 </paths>

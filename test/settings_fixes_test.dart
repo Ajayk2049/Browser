@@ -33,7 +33,11 @@ void main() {
       null,
     );
     if (tempDir.existsSync()) {
-      await tempDir.delete(recursive: true);
+      try {
+        await tempDir.delete(recursive: true);
+      } catch (_) {
+        // Windows may briefly hold a lock on the temp files; best-effort cleanup.
+      }
     }
   });
 
@@ -118,9 +122,6 @@ void main() {
 
   group('Settings screens UI', () {
     testWidgets('TabsSettingsScreen selects single auto-close period', (tester) async {
-      await TabSettingsService.instance.updateSettings(
-        (s) => s.copyWith(autoClosePeriod: TabAutoClosePeriod.never),
-      );
       await tester.pumpWidget(const MaterialApp(home: TabsSettingsScreen()));
       await tester.pumpAndSettle();
 
@@ -150,7 +151,7 @@ void main() {
     });
 
     testWidgets('ManageSearchEnginesScreen supports deleting and restoring engines', (tester) async {
-      await SearchEngineSettingsService.instance.restoreDefaultEngines();
+      await tester.runAsync(() => SearchEngineSettingsService.instance.restoreDefaultEngines());
       await tester.pumpWidget(const MaterialApp(home: ManageSearchEnginesScreen()));
       await tester.pumpAndSettle();
 

@@ -3,6 +3,27 @@ import 'package:flutter/material.dart';
 /// Reusable details row and card widgets for download details screens.
 /// Complies with rules.md §13, §29.2 (< 250 lines).
 class DownloadDetailComponents {
+  static Widget buildProgressBar({required double progress, required bool isDark}) {
+    final trackColor = isDark ? const Color(0xFF263042) : const Color(0xFFCBD5E1);
+    final trackBorder = isDark ? const Color(0xFF475569) : const Color(0xFF94A3B8);
+    final fillColor = isDark ? Colors.white : const Color(0xFF0F172A);
+    return Container(
+      width: double.infinity,
+      height: 8.0,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: trackColor,
+        borderRadius: BorderRadius.circular(5.0),
+        border: Border.all(color: trackBorder, width: 1.0),
+      ),
+      child: FractionallySizedBox(
+        alignment: Alignment.centerLeft,
+        widthFactor: progress.clamp(0.0, 1.0),
+        child: Container(color: fillColor),
+      ),
+    );
+  }
+
   static Widget buildSectionLabel(String text, Color color) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4.0),
@@ -139,8 +160,8 @@ class DownloadDetailComponents {
             _buildActionItem(
               icon: Icons.share,
               label: 'Share',
-              color: fgColor,
-              onTap: onShare,
+              color: isCompleted ? fgColor : fgColor.withValues(alpha: 0.35),
+              onTap: isCompleted ? onShare : null,
             ),
             Container(width: 1, height: 28, color: borderColor),
             _buildActionItem(
@@ -155,7 +176,7 @@ class DownloadDetailComponents {
     );
   }
 
-  static Widget _buildActionItem({required IconData icon, required String label, required Color color, required VoidCallback onTap}) {
+  static Widget _buildActionItem({required IconData icon, required String label, required Color color, required VoidCallback? onTap}) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),

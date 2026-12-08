@@ -3,6 +3,7 @@ import 'package:browser/features/browser/widgets/browser_tabs_button.dart';
 import 'package:browser/features/browser/widgets/browser_tabs_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 
 Widget _host(Widget child) {
   return MaterialApp(
@@ -52,7 +53,7 @@ void main() {
 
     await tester.pumpWidget(_host(
       BrowserTabsSheet(
-        tabs: const [
+        normalTabs: const [
           BrowserTabInfo(
             id: 'tab-0',
             title: 'DuckDuckGo',
@@ -66,9 +67,10 @@ void main() {
             isActive: true,
           ),
         ],
-        onSelect: (id) => selected = id,
-        onClose: (id) => closed = id,
-        onNewTab: () => created++,
+        privateTabs: const [],
+        onSelect: (id, isPrivate) => selected = id,
+        onClose: (id, isPrivate) => closed = id,
+        onNewTab: (isPrivate) => created++,
       ),
     ));
     await tester.pumpAndSettle();
@@ -83,10 +85,10 @@ void main() {
     await tester.tap(find.text('DuckDuckGo'));
     expect(selected, 'tab-0');
 
-    await tester.tap(find.byTooltip('Close tab').first);
+    await tester.tap(find.byIcon(PhosphorIcons.xBold).first);
     expect(closed, 'tab-0');
 
-    await tester.tap(find.text('New tab'));
+    await tester.tap(find.text('New Tab'));
     expect(created, 1);
   });
 }

@@ -97,9 +97,11 @@ object DownloadHttpHelper {
         extraHeaders: Map<String, String> = emptyMap()
     ): StreamResponse {
         var current = urlStr
+        val originHost = try { URL(urlStr).host.lowercase(Locale.ROOT) } catch (_: Exception) { "" }
         for (hop in 0 until 8) {
-            val host = try { URL(current).host } catch (_: Exception) { "" }
+            val host = try { URL(current).host.lowercase(Locale.ROOT) } catch (_: Exception) { "" }
             val isYt = host.contains("googlevideo.com")
+            val sameOriginHost = originHost.isEmpty() || host == originHost
             // Pick the UA of the InnerTube client that minted this URL (its c= param).
             // Order matters: c=ANDROID_VR also contains c=ANDROID.
             val capturedUa = if (!isYt) headerIgnoreCase(extraHeaders, "User-Agent") else null
@@ -134,6 +136,8 @@ object DownloadHttpHelper {
                     val lk = k.lowercase(Locale.ROOT)
                     if (lk in setOf("user-agent", "referer", "range", "host", "content-length", "connection", "accept-encoding")) continue
                     if (host.contains("youtube.com") && lk == "cookie") continue
+                    // Never forward credentials to a redirect target on another host.
+                    if (!sameOriginHost && lk in setOf("cookie", "authorization", "proxy-authorization")) continue
                     reqBuilder.header(k, v)
                 }
             }
@@ -149,8 +153,26 @@ object DownloadHttpHelper {
 
             if (code in 300..399) {
                 val loc = response.header("Location") ?: break
-                current = if (loc.startsWith("http")) loc else URL(URL(current), loc).toString()
+                val next = if (loc.startsWith("http://", ignoreCase = true) ||
+                    loc.startsWith("https://", ignoreCase = true)
+                ) {
+                    loc
+                } else {
+                    URL(URL(current), loc).toString()
+                }
                 response.close()
+                // Never follow a redirect that downgrades the current HTTPS hop to cleartext.
+                if (current.startsWith("https://", ignoreCase = true) &&
+                    !next.startsWith("https://", ignoreCase = true)
+                ) {
+                    throw IOException("Refusing insecure redirect from HTTPS to $next")
+                }
+                if (!next.startsWith("http://", ignoreCase = true) &&
+                    !next.startsWith("https://", ignoreCase = true)
+                ) {
+                    throw IOException("Unsupported redirect scheme: $next")
+                }
+                current = next
                 continue
             }
 

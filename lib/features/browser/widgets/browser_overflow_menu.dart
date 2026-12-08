@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import 'dart:async';
 import '../../../theme/tokens/app_motion.dart';
 import '../../../theme/tokens/app_radius.dart';
 import '../../../theme/tokens/app_spacing.dart';
@@ -157,7 +158,7 @@ class BrowserMenuPopup extends StatelessWidget {
       colorScheme: theme.colorScheme,
       prewarm: true,
     );
-    navigator.push(route);
+    unawaited(navigator.push(route));
     await Future<void>.delayed(const Duration(milliseconds: 48));
     if (navigator.canPop()) navigator.pop();
   }
