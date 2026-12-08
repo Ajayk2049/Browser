@@ -69,7 +69,7 @@ void main() {
           latestBuild: 2,
           updateAvailable: true,
           releaseNotes: longNotes,
-          releasePageUrl: 'https://github.com/Ajayk2049/Browser/releases/tag/v1.0.1',
+          releasePageUrl: 'https://github.com/Ajayk2049/Dab-Browser/releases/tag/v1.0.1',
           matchedAsset: const AppReleaseAsset(
             name: 'Dab_Browser_release_arm64-v8a.apk',
             downloadUrl: 'https://example.com/Dab_Browser_release_arm64-v8a.apk',
@@ -104,7 +104,7 @@ void main() {
         buildNumber: 1,
         latestVersion: '1.0.1',
         updateAvailable: true,
-        releasePageUrl: 'https://github.com/Ajayk2049/Browser/releases/tag/v1.0.1',
+        releasePageUrl: 'https://github.com/Ajayk2049/Dab-Browser/releases/tag/v1.0.1',
       );
 
       await tester.pumpWidget(
@@ -132,7 +132,7 @@ void main() {
       expect(find.text('Open release page'), findsOneWidget);
       await tester.tap(find.text('Open release page'));
       await tester.pumpAndSettle();
-      expect(poppedUrl, 'https://github.com/Ajayk2049/Browser/releases/tag/v1.0.1');
+      expect(poppedUrl, 'https://github.com/Ajayk2049/Dab-Browser/releases/tag/v1.0.1');
     });
   });
 }

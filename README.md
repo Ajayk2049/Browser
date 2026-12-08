@@ -73,7 +73,7 @@ The heart of Dab. Downloads are handled by a native Kotlin engine — not a Dart
 | 🚦 | **Concurrent downloads** | Run **1–10 downloads simultaneously**, or move the slider to **Unlimited**. |
 | 🎚️ | **Speed limits** | Global and per-task download caps; per-task torrent upload caps. Presets from 256 KB/s to 10 MB/s plus fine-grained slider values. |
 | ⏯️ | **Queue & control** | Start now or queue, pause/resume individual tasks, pause/resume all, cancel, and delete the record or the file too. |
-| 💾 | **True resume** | Segment offsets, downloaded byte counts and task metadata are persisted in SQLite. Killing the app doesn't restart a download from zero. |
+| 💾 | **True resume** | Segment offsets, downloaded byte counts and task metadata are persisted in SQLite (`downloads.db`, schema v8). Killing the app doesn't restart a download from zero. |
 | 🛟 | **Range fallback** | If a server ignores or rejects `Range`, the engine automatically resets and continues as a single sequential stream instead of failing. |
 | 🔗 | **Link healing** | Expired YouTube stream links are refreshed in the background and the download resumes from the same offset. |
 | 📡 | **Smart probing** | Resolves the final URL, MIME type, filename, size and range support before starting; mirrors the same result into the task card. |
@@ -85,7 +85,7 @@ The heart of Dab. Downloads are handled by a native Kotlin engine — not a Dart
 | 🧲 | **Torrent engine** | Magnet links and `.torrent` files through **libtorrent4j**, with download/upload limits, peer stats and a dedicated torrent details screen. |
 | 🎞️ | **HLS & DASH** | Native playlist parser, multi-worker segment fetching, AES-128 HLS decryption, TS/fMP4 remuxing and A/V merging. |
 
-> Downloads are saved to **`Download/Dab Browser`** on your device.
+> Downloads are sorted into category subfolders under **`Download/Dab Browser/`** (`Videos`, `Audio`, `Documents`, `Images`, `Torrents`, `Others`) on your device.
 
 ---
 
@@ -123,8 +123,9 @@ The bundled **Media Sniffer 2.6** extension watches real page traffic and surfac
 
 ### 🧲 Torrent Client
 
-- 🧲 Magnet links and `.torrent` files through **libtorrent4j 2.1.0-39**.
-- 📥 Native download/upload speed limits, pause, resume, cancel and file deletion.
+- 🧲 Magnet links, `.torrent` files, and dedicated `TorrentHandlerActivity` handoff through **libtorrent4j 2.1.0-39**.
+- ☑️ Selective file picking inside multi-file torrents and multi-file **FileProvider** sharing (`DownloadShareHelper`) once completed.
+- 📥 Native download/upload speed limits, separate torrent confirmation toggle, pause, resume, cancel and file deletion.
 - 🛑 Seeding stops automatically on completion, and the shared libtorrent session shuts down when the last torrent ends.
 - 📊 Dedicated torrent details screen with info hash, trackers, peers, seeds, leechers, upload speed and transfer statistics.
 - 🗂️ Integrates with the same download manager, task list, notifications and storage card.
@@ -137,7 +138,7 @@ The bundled **Media Sniffer 2.6** extension watches real page traffic and surfac
 |---|---|---|
 | 🚫 | **uBlock Origin** | One-tap install during onboarding from the official AMO package. Enable, disable or remove it later in **Settings → Extensions**. |
 | 🔧 | **Google Search Fixer** | Bundled extension that fixes the Google Search experience inside GeckoView. |
-| 🧩 | **Extension marketplace** | Install and manage uBlock Origin, Privacy Badger, Dark Reader, Video Background Play Fix and YouTube High Definition from a curated AMO list. |
+| 🧩 | **Extension marketplace** | Install and manage uBlock Origin, Privacy Badger, Dark Reader, and YouTube High Definition from a curated AMO list. |
 | 🕶️ | **Private tabs** | Private history is not recorded, private Autofill saves are blocked, and all private tabs can be closed at once. |
 | 🧹 | **Clear browsing data** | Erase history, cookies, DOM storage, network cache and image cache, with selectable time ranges. |
 | 🌐 | **DNS-over-HTTPS** | The native downloader tries system DNS first, then falls back to Cloudflare DoH and Google DoH, caching successful and failed answers. |
@@ -190,7 +191,7 @@ Dab uses **Material 3** as its base and layers an **Expressive-inspired** design
 | 🎯 | **Language** | Dart `^3.12.0` | Type-safe, null-safe application logic |
 | 🦊 | **Browser engine** | Mozilla **GeckoView 144** | Full mobile Firefox engine embedded as a native Android platform view |
 | ⚙️ | **Native core** | Kotlin + JVM 17 | GeckoView integration, download engine, torrenting, media pipelines |
-| 🧠 | **State management** | `flutter_riverpod` + `riverpod_annotation` | Compile-safe reactive state and dependency injection |
+| 🧠 | **State management** | `flutter_riverpod` | Reactive state and provider composition |
 | 🧭 | **Navigation** | `go_router` | Declarative routes and Android predictive back |
 | 🌐 | **HTTP client** | `dio` (Dart) + OkHttp 4.12 (native) | API calls plus native probing and download workers |
 | ☁️ | **DNS** | OkHttp DNS-over-HTTPS | Cloudflare/Google DoH with system fallback and caching |
@@ -204,13 +205,12 @@ Dab uses **Material 3** as its base and layers an **Expressive-inspired** design
 | 🎛️ | **Design** | Material 3 + Expressive-inspired tokens | Custom shapes, radii, spring motion and screen-level styling |
 | ✨ | **Icons** | `phosphoricons_flutter` | Consistent icon language across the entire app |
 | 🗂️ | **Storage** | `path_provider` | App documents, internal persistence and external backup files |
-| 🧪 | **Tooling** | `flutter_lints`, `build_runner`, Gradle Kotlin DSL, R8 | Linting, Riverpod codegen, native builds and release shrinking |
+| 🧪 | **Tooling** | `flutter_lints`, Gradle Kotlin DSL, R8 | Linting, native builds and release shrinking |
 
 ### 📦 Key Dependencies
 
 ```yaml
 flutter_riverpod: ^2.6.1
-riverpod_annotation: ^2.6.1
 go_router: ^14.8.1
 dio: ^5.8.0+1
 path_provider: ^2.1.5
@@ -318,25 +318,34 @@ flowchart TD
 ## 📂 Project Structure
 
 ```text
-browser/
+Dab-Browser/
 ├── android/
 │   └── app/src/main/
 │       ├── assets/extensions/
 │       │   ├── google_search_fixer/        # Bundled Google Search Fixer
-│       │   └── media_sniffer/              # Media Sniffer 2.6 + fullscreen helper
+│       │   └── media_sniffer/              # Media Sniffer 2.6 + fullscreen/bg helpers
 │       └── kotlin/com/dab/browser/
+│           ├── MainActivity.kt             # Flutter bridge, channels & intent routing
+│           ├── GeckoRuntimeProvider.kt     # Shared GeckoRuntime initialization
+│           ├── GeckoPlatformView.kt        # GeckoView platform view + delegates
+│           ├── BrowserMediaCoordinator.kt  # Background MediaSession & tab lifecycle
+│           ├── BrowserMediaService.kt      # Media playback foreground service
+│           ├── ExtensionManager.kt         # WebExtension install/update bridge
+│           ├── ExternalAppLinkHandler.kt   # Non-browser App Link handoff
 │           ├── DownloadEngine.kt           # Segmented HTTP download engine
 │           ├── DownloadService.kt          # Foreground service + queue + notifications
-│           ├── DownloadDatabase.kt         # SQLite tasks/segments (schema v6)
+│           ├── DownloadDatabase.kt         # SQLite tasks/segments (schema v8)
 │           ├── DownloadHttpHelper.kt       # Probing, range validation, speed throttling
+│           ├── DownloadShareHelper.kt      # FileProvider single/multi-file sharing
 │           ├── PlaylistParser.kt           # HLS / DASH manifest parsing
 │           ├── PlaylistDownloadHelper.kt   # Segment workers + AES-128 HLS
 │           ├── MediaMuxerHelper.kt         # Hardware A/V mux and remux
 │           ├── TorrentEngine.kt            # libtorrent4j magnet/torrent engine
+│           ├── TorrentHandlerActivity.kt   # Dedicated magnet/.torrent entry activity
+│           ├── TorrentMetadataHelper.kt    # Torrent/magnet file list inspection
 │           ├── NChallengeSolver.kt         # Isolated YouTube n-challenge WebView
 │           ├── PoTokenProvider.kt          # Native BotGuard PoToken minting
-│           ├── GeckoPlatformView.kt        # GeckoView platform view + delegates
-│           ├── ExtensionManager.kt         # WebExtension install/update bridge
+│           ├── AppUpdateInstaller.kt       # SHA-256 verification & APK installer
 │           └── WebResponseDownloader.kt    # blob:/data:/MEGA stream downloads
 │
 ├── lib/
@@ -344,17 +353,17 @@ browser/
 │   ├── main.dart                           # ProviderScope + post-first-frame hydration
 │   ├── config/                             # Dio client, app config, GoRouter
 │   ├── features/
-│   │   ├── browser/                        # Screens, tabs, omnibox, bookmarks, history,
-│   │   │                                   # media sniffer, YouTube resolver, persistence
-│   │   ├── downloads/                      # Manager, dossier, task cards, speed dial,
-│   │   │                                   # torrent/direct details, performance sheets
+│   │   ├── browser/                        # Modular browser screen mixins, tabs, omnibox,
+│   │   │                                   # bookmarks, history, media sniffer, YouTube resolver
+│   │   ├── downloads/                      # Manager, dossier, task cards, category folders,
+│   │   │                                   # torrent file picker, share modal, details, sheets
 │   │   ├── onboarding/                     # Four-step first-run flow
-│   │   └── settings/                       # Theme, homepage, search, extensions,
-│   │                                       # autofill, clear-data screens
+│   │   └── settings/                       # Theme, homepage, search, extensions, downloads,
+│   │                                       # clear-data, and GitHub Releases in-app updater
 │   ├── theme/                              # AppTheme, shapes and design tokens
 │   └── shared/                             # Shared models, utilities and widgets
 │
-├── assets/images/                          # Splash mark + README theme icons
+├── assets/images/                          # App icon + splash mark
 ├── test/                                   # Widget and unit tests
 ├── UI mockup/                              # Figma source + app icon exports
 ├── analysis_options.yaml
@@ -377,8 +386,8 @@ browser/
 ### 2. Clone the repository
 
 ```bash
-git clone https://github.com/Ajayk2049/Browser.git
-cd Browser
+git clone https://github.com/Ajayk2049/Dab-Browser.git
+cd Dab-Browser
 ```
 
 ### 3. Install dependencies

@@ -76,7 +76,7 @@ class AppVersionService extends ChangeNotifier {
   static final AppVersionService instance = AppVersionService._();
 
   static const MethodChannel _channel = MethodChannel('com.dab/downloader');
-  static const String _repoSlug = 'Ajayk2049/Browser';
+  static const String _repoSlug = 'Ajayk2049/Dab-Browser';
   static const String _defaultRef = 'HEAD';
   static const Duration _cacheTtl = Duration(minutes: 10);
   static const Duration _networkTimeout = Duration(seconds: 8);

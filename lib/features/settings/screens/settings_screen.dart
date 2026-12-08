@@ -336,9 +336,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   SettingsRowItem(
                     icon: PhosphorIcons.githubLogo,
                     title: 'GitHub Repo',
-                    subtitle: 'github.com/Ajayk2049/Browser',
+                    subtitle: 'github.com/Ajayk2049/Dab-Browser',
                     trailing: _buildChevron(isDark),
-                    onTap: () => context.pop('https://github.com/Ajayk2049/Browser'),
+                    onTap: () => context.pop('https://github.com/Ajayk2049/Dab-Browser'),
                   ),
                 ],
               ),
