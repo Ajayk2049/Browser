@@ -34,10 +34,6 @@ mixin _BrowserCoreMixin on State<BrowserScreen> {
   bool _isDetectingMedia = false;
   int _tabSequence = 0, _findCurrent = 0, _findTotal = 0;
   String _findQuery = '';
-  StreamSubscription<Map<String, dynamic>>? _fullscreenSub;
-  StreamSubscription<GenericSniffedMedia>? _genericMediaSub;
-  StreamSubscription<SniffedMedia>? _youtubeMediaSub;
-  StreamSubscription<String>? _removedMediaSub;
   double? _fullscreenAspect;
   String? _fullscreenOrientation;
 

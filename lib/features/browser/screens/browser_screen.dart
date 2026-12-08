@@ -39,6 +39,7 @@ part 'browser_screen_chrome.dart';
 part 'browser_screen_tabs.dart';
 part 'browser_screen_media.dart';
 part 'browser_screen_navigation.dart';
+part 'browser_screen_tab_views.dart';
 part 'browser_screen_view.dart';
 
 const String _homeUrl = 'Welcome to Dab Browser';
@@ -62,7 +63,8 @@ class BrowserScreen extends StatefulWidget {
 /// - tabs: tab pools, selection, restore and the tabs sheet
 /// - media: media sniffing, YouTube resolution and the grabber
 /// - navigation: address-bar navigation, menus and page actions
-/// - view: layout, tab viewports and the overflow-menu overlay
+/// - tab_views: cached tab viewport, home and error view builders
+/// - view: layout and the overflow-menu overlay
 class _BrowserScreenState extends State<BrowserScreen>
     with
         WidgetsBindingObserver,
@@ -72,7 +74,13 @@ class _BrowserScreenState extends State<BrowserScreen>
         _BrowserTabsMixin,
         _BrowserMediaMixin,
         _BrowserNavigationMixin,
+        _BrowserTabViewsMixin,
         _BrowserViewMixin {
+  StreamSubscription<Map<String, dynamic>>? _fullscreenSub;
+  StreamSubscription<GenericSniffedMedia>? _genericMediaSub;
+  StreamSubscription<SniffedMedia>? _youtubeMediaSub;
+  StreamSubscription<String>? _removedMediaSub;
+
   @override
   void initState() {
     super.initState();

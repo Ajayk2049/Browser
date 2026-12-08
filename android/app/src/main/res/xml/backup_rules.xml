@@ -16,13 +16,7 @@
     <include domain="root" path="download_preferences.json" />
     <include domain="root" path="onboarding_state.json" />
     <include domain="sharedpref" path="ext_prefs.xml" />
-
-    <!-- Defense in depth: never back up browsing state even if a future
-         include rule is added for the same domain. -->
-    <exclude domain="root" path="history.json" />
-    <exclude domain="root" path="tabs_session.json" />
-    <exclude domain="root" path="site_permissions.json" />
-    <exclude domain="root" path="mozilla" />
-    <exclude domain="file" path="mozilla" />
-    <exclude domain="database" path="downloads.db" />
+    <!-- Only the explicit <include> entries above are backed up; history.json,
+         tabs_session.json, site_permissions.json, mozilla, and downloads.db are
+         excluded automatically by omission. -->
 </full-backup-content>
