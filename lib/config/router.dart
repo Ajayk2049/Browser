@@ -96,6 +96,11 @@ final appRouter = GoRouter(
       builder: (context, state) => const DownloadsSettingsScreen(),
     ),
     GoRoute(
+      path: '/settings/dns',
+      name: 'dns_settings',
+      builder: (context, state) => const DnsSettingsScreen(),
+    ),
+    GoRoute(
       path: '/settings/extensions',
       name: 'extensions_settings',
       builder: (context, state) => const ExtensionsScreen(),

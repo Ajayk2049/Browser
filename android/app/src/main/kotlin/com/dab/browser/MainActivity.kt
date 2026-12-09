@@ -252,6 +252,13 @@ class MainActivity : FlutterActivity() {
                 "pauseAll" -> { downloadService?.pauseAll(); result.success(true) }
                 "resumeAll" -> { downloadService?.resumeAll(); result.success(true) }
                 "setMaxConcurrent" -> { downloadService?.setMaxConcurrent(call.argument<Int>("limit") ?: 3); result.success(true) }
+                "setDnsConfig" -> {
+                    val provider = call.argument<String>("provider") ?: "system"
+                    val dohUrl = call.argument<String>("dohUrl") ?: ""
+                    DownloadDns.configure(provider, dohUrl)
+                    GeckoRuntimeProvider.updateDnsConfig(provider, dohUrl)
+                    result.success(true)
+                }
                 "setSpeedLimit" -> {
                     downloadService?.setSpeedLimit(
                         call.argument<String?>("taskId"),

@@ -8,6 +8,7 @@ import '../models/settings_search_entry.dart';
 import '../services/app_version_service.dart';
 import '../services/appearance_settings_service.dart';
 import '../services/browser_behavior_settings_service.dart';
+import '../services/dns_settings_service.dart';
 import '../services/tab_settings_service.dart';
 import '../widgets/settings_app_bar.dart';
 import '../widgets/settings_group_card.dart';
@@ -186,6 +187,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           behaviorService,
           tabSettingsService,
           downloadPrefs,
+          DnsSettingsService.instance,
           AppVersionService.instance,
         ]),
         builder: (context, _) {
@@ -255,6 +257,13 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     subtitle: 'Background play and media notification controls',
                     trailing: _buildChevron(isDark),
                     onTap: () => context.push('/settings/media-playback'),
+                  ),
+                  SettingsRowItem(
+                    icon: PhosphorIcons.shieldCheck,
+                    title: 'Secure DNS',
+                    subtitle: DnsSettingsService.instance.summaryLabel,
+                    trailing: _buildChevron(isDark),
+                    onTap: () => context.push('/settings/dns'),
                   ),
                 ],
               ),

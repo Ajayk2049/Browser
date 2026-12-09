@@ -21,6 +21,46 @@ object DownloadDns : Dns {
     private data class CacheEntry(val addresses: List<InetAddress>?, val expiresAt: Long)
     private val cache = ConcurrentHashMap<String, CacheEntry>()
 
+    @Volatile private var preferredProvider: String = "system"
+    @Volatile private var preferredDohUrl: String = ""
+    @Volatile private var activeCustomDoh: DnsOverHttps? = null
+
+    fun configure(provider: String, dohUrl: String) {
+        val cleanProvider = provider.trim().lowercase()
+        val cleanUrl = dohUrl.trim()
+        if (cleanProvider == preferredProvider && cleanUrl == preferredDohUrl) return
+        preferredProvider = cleanProvider
+        preferredDohUrl = cleanUrl
+        activeCustomDoh = if (cleanProvider != "system" && cleanUrl.startsWith("https://")) {
+            buildDoh(cleanUrl)
+        } else {
+            null
+        }
+        cache.clear()
+        Log.i(TAG, "DNS configured: provider=$cleanProvider url=${cleanUrl.ifEmpty { "system" }}")
+    }
+
+    private fun buildDoh(url: String): DnsOverHttps? = try {
+        val builder = DnsOverHttps.Builder()
+            .client(bootstrapClient)
+            .url(url.toHttpUrl())
+            .includeIPv6(true)
+        when {
+            url.contains("cloudflare-dns.com") ->
+                builder.bootstrapDnsHosts(InetAddress.getByName("1.1.1.1"), InetAddress.getByName("1.0.0.1"))
+            url.contains("dns.google") ->
+                builder.bootstrapDnsHosts(InetAddress.getByName("8.8.8.8"), InetAddress.getByName("8.8.4.4"))
+            url.contains("quad9.net") ->
+                builder.bootstrapDnsHosts(InetAddress.getByName("9.9.9.9"), InetAddress.getByName("149.112.112.112"))
+            url.contains("adguard-dns.com") ->
+                builder.bootstrapDnsHosts(InetAddress.getByName("94.140.14.14"), InetAddress.getByName("94.140.15.15"))
+        }
+        builder.build()
+    } catch (e: Exception) {
+        Log.w(TAG, "Failed to initialize DoH ($url): ${e.message}")
+        null
+    }
+
     private val bootstrapClient = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(5, TimeUnit.SECONDS)
@@ -65,18 +105,34 @@ object DownloadDns : Dns {
             cache.remove(hostname)
         }
 
-        // 1. Try Dns.SYSTEM with 5s timeout on worker thread
         var result: List<InetAddress>? = null
         var lastErr: Throwable? = null
-        try {
-            val future = executor.submit(Callable { Dns.SYSTEM.lookup(hostname) })
-            result = future.get(5, TimeUnit.SECONDS)
-            if (!result.isNullOrEmpty()) {
-                Log.d(TAG, "Resolved $hostname via System DNS: ${result.map { it.hostAddress }}")
+
+        val customDoh = activeCustomDoh
+        if (preferredProvider != "system" && customDoh != null) {
+            try {
+                result = customDoh.lookup(hostname)
+                if (!result.isNullOrEmpty()) {
+                    Log.i(TAG, "Resolved $hostname via $preferredProvider DoH: ${result.map { it.hostAddress }}")
+                }
+            } catch (e: Exception) {
+                lastErr = e
+                Log.w(TAG, "Preferred DoH lookup failed for $hostname: ${e.message}")
             }
-        } catch (e: Exception) {
-            lastErr = e
-            Log.w(TAG, "System DNS lookup failed for $hostname: ${e.message}")
+        }
+
+        // Fallback (or primary when System Default): try Dns.SYSTEM with 5s timeout
+        if (result.isNullOrEmpty()) {
+            try {
+                val future = executor.submit(Callable { Dns.SYSTEM.lookup(hostname) })
+                result = future.get(5, TimeUnit.SECONDS)
+                if (!result.isNullOrEmpty()) {
+                    Log.d(TAG, "Resolved $hostname via System DNS: ${result.map { it.hostAddress }}")
+                }
+            } catch (e: Exception) {
+                lastErr = e
+                Log.w(TAG, "System DNS lookup failed for $hostname: ${e.message}")
+            }
         }
 
         // 2. Fallback to Cloudflare DoH

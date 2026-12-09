@@ -12,6 +12,7 @@ import 'features/onboarding/services/onboarding_service.dart';
 import 'features/settings/services/app_version_service.dart';
 import 'features/settings/services/appearance_settings_service.dart';
 import 'features/settings/services/browser_behavior_settings_service.dart';
+import 'features/settings/services/dns_settings_service.dart';
 import 'features/settings/services/homepage_settings_service.dart';
 import 'features/settings/services/search_engine_settings_service.dart';
 import 'features/settings/services/tab_settings_service.dart';
@@ -46,6 +47,7 @@ void main() async {
       TabSettingsService.instance.init(),
       AppearanceSettingsService.instance.init(),
       BrowserBehaviorSettingsService.instance.init(),
+      DnsSettingsService.instance.init(),
       SitePermissionsService.instance.init(),
       DownloadPreferencesService.instance.init().then((_) {
         DownloadService().setMaxConcurrentDownloads(DownloadPreferencesService.instance.maxConcurrent);
