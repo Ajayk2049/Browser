@@ -56,6 +56,21 @@ void main() {
       // Chunk index 5 has 0.0
       expect(chunks[5], 0.0);
     });
+
+    test('getChunks orders active segments left-to-right so block 1 never stays blank while later threads fill', () {
+      const task = DownloadTask(
+        id: 'test-3',
+        url: 'https://example.com/movie.mkv',
+        destinationPath: 'movie.mkv',
+        segmentsCount: 4,
+        progress: 0.16,
+        segmentProgresses: [0.0, 0.4, 0.25, 0.0],
+        status: DownloadStatus.downloading,
+      );
+
+      final chunks = task.getChunks(4);
+      expect(chunks, [0.4, 0.25, 0.0, 0.0]);
+    });
   });
 
   group('DownloadTaskCard Widget', () {
@@ -203,6 +218,55 @@ void main() {
       expect(find.text('interstellar_main_theme.flac'), findsOneWidget);
       expect(find.textContaining('42.8 MB • Today, 3:14 PM'), findsOneWidget);
       expect(find.byIcon(PhosphorIcons.check), findsOneWidget);
+    });
+
+    testWidgets('renders queued card with In queue subtitle and sandclock action', (tester) async {
+      const task = DownloadTask(
+        id: 'task-queued',
+        url: 'https://example.com/files/linux-distro.iso',
+        destinationPath: 'linux-distro.iso',
+        totalBytes: 50 * 1024 * 1024,
+        status: DownloadStatus.queued,
+      );
+
+      await tester.pumpWidget(
+        buildTestable(
+          DownloadTaskCard(
+            task: task,
+            queuePosition: 1,
+            onDelete: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('In queue (#1) • 50.0 MB'), findsOneWidget);
+      expect(find.byIcon(PhosphorIcons.hourglass), findsOneWidget);
+      expect(find.byIcon(PhosphorIcons.play), findsNothing);
+      expect(find.byIcon(PhosphorIcons.pause), findsNothing);
+    });
+
+    testWidgets('renders paused card with play action and no status badge', (tester) async {
+      const task = DownloadTask(
+        id: 'task-paused',
+        url: 'https://example.com/files/archive.zip',
+        destinationPath: 'archive.zip',
+        totalBytes: 20 * 1024 * 1024,
+        status: DownloadStatus.paused,
+      );
+
+      await tester.pumpWidget(
+        buildTestable(
+          DownloadTaskCard(
+            task: task,
+            onDelete: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Paused'), findsNothing);
+      expect(find.byIcon(PhosphorIcons.play), findsOneWidget);
     });
   });
 
@@ -409,6 +473,7 @@ void main() {
         final name = tester.widget<Text>(find.byKey(const Key('download_toast_file_name')));
         expect(name.maxLines, 2);
         expect(name.overflow, TextOverflow.ellipsis);
+        expect(find.text('Download started'), findsOneWidget);
         expect(find.text('View'), findsOneWidget);
 
         final button = tester.widget<FilledButton>(find.byKey(const Key('download_toast_view')));
@@ -422,6 +487,46 @@ void main() {
         await tester.pumpAndSettle();
       });
     }
+
+    testWidgets('displays queue status text for manual and auto-queued downloads', (tester) async {
+      late BuildContext ctx;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                ctx = context;
+                return const SizedBox.expand();
+              },
+            ),
+          ),
+        ),
+      );
+
+      DownloadStartedToast.show(
+        messenger: ScaffoldMessenger.of(ctx),
+        isDark: false,
+        fileName: 'manual_queue.zip',
+        onView: () {},
+        queued: true,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Added to queue'), findsOneWidget);
+      expect(find.byIcon(PhosphorIcons.hourglass), findsOneWidget);
+
+      DownloadStartedToast.show(
+        messenger: ScaffoldMessenger.of(ctx),
+        isDark: true,
+        fileName: 'auto_queue.zip',
+        onView: () {},
+        queued: true,
+        autoQueued: true,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('In queue • Waiting for open slot'), findsOneWidget);
+    });
   });
 
   group('Elapsed time & SpeedLimitDialog UX', () {
@@ -887,6 +992,221 @@ void main() {
       expect(find.text('first.zip'), findsNothing);
       expect(find.text('second.zip'), findsNothing);
       expect(find.byIcon(PhosphorIcons.dotsThreeVertical), findsOneWidget);
+    });
+
+    testWidgets('DownloadsScreen displays queue banner and In queue #1 badge for queued tasks', (tester) async {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      const channel = MethodChannel('com.dab/downloader');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getTasks') {
+          return [
+            {
+              'id': 'dl-active',
+              'url': 'https://example.com/active.iso',
+              'destinationPath': '/dl/active.iso',
+              'totalBytes': 100 * 1024 * 1024,
+              'downloadedBytes': 25 * 1024 * 1024,
+              'speedBytesPerSec': 2 * 1024 * 1024,
+              'progress': 0.25,
+              'status': 'downloading',
+              'createdAtMs': now - 2000,
+            },
+            {
+              'id': 'dl-queued',
+              'url': 'https://example.com/waiting.zip',
+              'destinationPath': '/dl/waiting.zip',
+              'totalBytes': 50 * 1024 * 1024,
+              'downloadedBytes': 0,
+              'progress': 0.0,
+              'status': 'queued',
+              'createdAtMs': now,
+            },
+          ];
+        }
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
+      await tester.pumpWidget(const MaterialApp(home: DownloadsScreen()));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('downloads_queue_banner')), findsOneWidget);
+      expect(find.text('1 download in queue'), findsOneWidget);
+      expect(find.text('In queue (#1) • 50.0 MB'), findsOneWidget);
+      expect(find.byIcon(PhosphorIcons.hourglass), findsNWidgets(2));
+    });
+  });
+
+  group('DuplicateDownloadHelper & DuplicateDownloadDialog', () {
+    test('resolveUniquePath appends (1) and increments without doubling existing suffixes', () {
+      final existingOnDisk = <String>{'/dl/movie.mp4', '/dl/movie (1).mp4'};
+      expect(
+        DuplicateDownloadHelper.resolveUniquePath(
+          '/dl/archive.zip',
+          existsCheck: (p) => p == '/dl/archive.zip',
+        ),
+        '/dl/archive (1).zip',
+      );
+      expect(
+        DuplicateDownloadHelper.resolveUniquePath(
+          '/dl/movie.mp4',
+          existsCheck: existingOnDisk.contains,
+        ),
+        '/dl/movie (2).mp4',
+      );
+      expect(
+        DuplicateDownloadHelper.resolveUniquePath(
+          '/dl/movie (1).mp4',
+          existsCheck: existingOnDisk.contains,
+        ),
+        '/dl/movie (2).mp4',
+      );
+      expect(
+        DuplicateDownloadHelper.resolveUniquePath(
+          '/dl/README',
+          existsCheck: (p) => p == '/dl/README',
+        ),
+        '/dl/README (1)',
+      );
+      expect(
+        DuplicateDownloadHelper.resolveUniquePath(
+          '/dl/report.pdf',
+          existingTasks: const [
+            DownloadTask(
+              id: 't1',
+              url: 'https://example.com/report.pdf',
+              destinationPath: '/dl/report (1).pdf',
+              status: DownloadStatus.queued,
+            ),
+          ],
+          existsCheck: (_) => false,
+        ),
+        '/dl/report (2).pdf',
+      );
+    });
+
+    test('check detects duplicate links and generates numbered suggestion', () async {
+      const existing = DownloadTask(
+        id: 't1',
+        url: 'https://example.com/files/archive.zip',
+        destinationPath: '/dl/archive.zip',
+        status: DownloadStatus.completed,
+      );
+
+      final match = await DuplicateDownloadHelper.check(
+        destinationPath: '/dl/archive.zip',
+        url: 'https://example.com/files/archive.zip',
+        activeTasksOverride: const [existing],
+        existsCheck: (_) => false,
+      );
+      expect(match, isNotNull);
+      expect(match!.originalFileName, 'archive.zip');
+      expect(match.numberedFileName, 'archive (1).zip');
+
+      final none = await DuplicateDownloadHelper.check(
+        destinationPath: '/dl/other.zip',
+        url: 'https://example.com/files/other.zip',
+        activeTasksOverride: const [existing],
+        existsCheck: (_) => false,
+      );
+      expect(none, isNull);
+    });
+
+    testWidgets('DuplicateDownloadDialog returns keepBoth, replace, and cancel actions', (tester) async {
+      const match = DuplicateDownloadMatch(
+        originalPath: '/dl/archive.zip',
+        originalFileName: 'archive.zip',
+        numberedPath: '/dl/archive (1).zip',
+        numberedFileName: 'archive (1).zip',
+        matchingTasks: [],
+        existsOnDisk: true,
+      );
+      DuplicateDownloadAction? picked;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () async {
+                  picked = await DuplicateDownloadDialog.show(context, match: match);
+                },
+                child: const Text('Prompt'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Prompt'));
+      await tester.pumpAndSettle();
+      expect(find.text('File already exists'), findsOneWidget);
+      expect(find.text('Keep both (archive (1).zip)'), findsOneWidget);
+      expect(find.text('Replace the file'), findsOneWidget);
+      expect(find.text('Do nothing'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('duplicate_keep_both_button')));
+      await tester.pumpAndSettle();
+      expect(picked, DuplicateDownloadAction.keepBoth);
+
+      await tester.tap(find.text('Prompt'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('duplicate_replace_button')));
+      await tester.pumpAndSettle();
+      expect(picked, DuplicateDownloadAction.replace);
+
+      await tester.tap(find.text('Prompt'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('duplicate_cancel_button')));
+      await tester.pumpAndSettle();
+      expect(picked, DuplicateDownloadAction.cancel);
+    });
+
+    test('sanitizeDownloadFileName preserves extension over 120 chars and prefers real ext over bin', () {
+      const longMkv =
+          'www.1TamilMV.io - Vibe (2026) HQ HDRip - 1080p - HEVC - x265 - [Tamil + Telugu + Hindi] - (DD+5.1 - 192Kbps) - 1.5GB - ESub.mkv';
+      final sanitized = sanitizeDownloadFileName(longMkv, 'bin');
+      expect(sanitized.endsWith('.mkv'), isTrue);
+      expect(sanitized.length <= 120, isTrue);
+
+      final numbered = DuplicateDownloadHelper.resolveUniquePath(
+        '/dl/$sanitized',
+        existsCheck: (p) => p == '/dl/$sanitized',
+      );
+      expect(numbered.endsWith(' (1).mkv'), isTrue);
+    });
+
+    testWidgets('DownloadTaskCard resolves file icon with (1), #, and URL fallback for queued .bin names', (tester) async {
+      const queuedWithHash = DownloadTask(
+        id: 'q-hash',
+        url: 'https://example.com/movie.mkv',
+        destinationPath: '/dl/Movie #1 (1).mkv',
+        totalBytes: 5000,
+        status: DownloadStatus.queued,
+      );
+      const queuedBinFallback = DownloadTask(
+        id: 'q-bin',
+        url: 'https://nw18.seedr.cc/ff_get/1/2/Sample.Video.1080p.mkv?st=abc&e=123',
+        destinationPath: '/dl/Sample.Video.1080p (1).bin',
+        totalBytes: 5000,
+        status: DownloadStatus.queued,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                DownloadTaskCard(task: queuedWithHash, onDelete: () {}, queuePosition: 1),
+                DownloadTaskCard(task: queuedBinFallback, onDelete: () {}, queuePosition: 2),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byIcon(PhosphorIcons.video), findsNWidgets(2));
+      expect(find.byIcon(PhosphorIcons.file), findsNothing);
     });
   });
 }

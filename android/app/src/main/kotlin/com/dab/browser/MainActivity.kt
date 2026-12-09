@@ -296,7 +296,7 @@ class MainActivity : FlutterActivity() {
                         if (path.isEmpty()) true
                         else runCatching {
                             val f = java.io.File(path)
-                            !f.exists() || f.delete()
+                            !f.exists() || f.deleteRecursively()
                         }.getOrDefault(false)
                     )
                 }
@@ -328,6 +328,19 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
                 "getTasks" -> result.success(DownloadService.allTasks.values.map { it.toMap() })
+                "getTaskStatus" -> {
+                    val id = call.argument<String>("taskId") ?: ""
+                    result.success(DownloadService.allTasks[id]?.status?.name?.lowercase())
+                }
+                "getQueueState" -> {
+                    result.success(
+                        mapOf(
+                            "activeCount" to DownloadService.activeDownloadCount(),
+                            "maxConcurrent" to DownloadService.maxConcurrentDownloads,
+                            "queuedCount" to DownloadService.taskQueue.size,
+                        )
+                    )
+                }
                 "shareUrl" -> {
                     val url = call.argument<String>("url") ?: ""
                     if (url.isNotEmpty()) {

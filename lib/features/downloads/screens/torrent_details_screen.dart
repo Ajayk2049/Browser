@@ -144,15 +144,10 @@ class _TorrentDetailsScreenState extends State<TorrentDetailsScreen> {
         isDark: isDark,
         isDownloading: isDownloading,
         isCompleted: _task.status == DownloadStatus.completed,
-        onTogglePlayPause: () {
-          if (_task.status == DownloadStatus.completed) {
-            _service.resumeDownload(_task.id);
-          } else if (isDownloading) {
-            _service.pauseDownload(_task.id);
-          } else {
-            _service.resumeDownload(_task.id);
-          }
-        },
+        isQueued: _task.status == DownloadStatus.queued,
+        onTogglePlayPause: () => (isDownloading || _task.status == DownloadStatus.queued)
+            ? _service.pauseDownload(_task.id)
+            : _service.resumeDownload(_task.id),
         onShare: () => DownloadShareModal.shareTask(context, _task),
         onDelete: _deleteTask,
       ),
@@ -192,7 +187,7 @@ class _TorrentDetailsScreenState extends State<TorrentDetailsScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(_task.progressPercentage, style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w700, color: fgColor)),
-              Text(isDone ? 'Completed in ${_task.elapsedFormatted}' : '${_task.etaFormatted} left • ${_task.speedFormatted}', style: TextStyle(fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.w500, color: subColor)),
+              Text(DownloadDetailComponents.buildProgressSummary(_task), style: TextStyle(fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.w500, color: subColor)),
             ],
           ),
           const SizedBox(height: 8.0),

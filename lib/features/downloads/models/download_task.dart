@@ -102,7 +102,11 @@ class DownloadTask {
   List<double> getChunks([int fallbackCount = 8]) {
     final count = segmentsCount > 0 ? segmentsCount : fallbackCount;
     if (segmentProgresses != null && segmentProgresses!.length >= count) {
-      return segmentProgresses!.sublist(0, count);
+      return segmentProgresses!
+          .sublist(0, count)
+          .map((v) => v.clamp(0.0, 1.0))
+          .toList()
+        ..sort((a, b) => b.compareTo(a));
     }
     final span = 1.0 / count;
     return List.generate(count, (i) {

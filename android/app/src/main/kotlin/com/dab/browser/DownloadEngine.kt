@@ -20,6 +20,7 @@ class DownloadEngine(
     private val audioDownloadedBytes = AtomicLong(0L)
     private val extraHeaders: Map<String, String> by lazy { DownloadHttpHelper.parseHeadersJson(task.requestHeaders) }
     private val throttleLock = Any(); private var downloadJob: Job? = null
+    @Volatile private var singleConnectionMode = false
     @Volatile var speedLimitBytesPerSec: Long = task.speedLimitBytesPerSec
     private var lastThrottleTime = System.currentTimeMillis(); private var bytesInWindow = 0L
 
@@ -33,11 +34,13 @@ class DownloadEngine(
     }
     fun start(forceRestart: Boolean = false) {
         if (!forceRestart && task.status == DownloadStatus.DOWNLOADING) { Log.d("DLREFRESH", "start() early return hit for ${task.id}"); return }
+        if (forceRestart) singleConnectionMode = false
         isPaused.set(false); isCanceled.set(false); markActiveStarted(); task.status = DownloadStatus.CONNECTING; onProgressUpdate(task)
         Log.d("DLREFRESH", "start() launching job for ${task.id} (force=$forceRestart)")
         downloadJob = scope.launch {
             try {
                 var fallbackTried = false
+                var rateLimitStepDownCount = 0
                 while (true) {
                     try {
                         executeDownload()
@@ -46,6 +49,16 @@ class DownloadEngine(
                         if (fallbackTried) throw e
                         fallbackTried = true
                         prepareSingleStreamFallback()
+                    } catch (e: RateLimitedException) {
+                        if (singleConnectionMode || rateLimitStepDownCount >= 3) throw e
+                        rateLimitStepDownCount++
+                        singleConnectionMode = true
+                        onSaveSegments?.invoke(task.snapshotSegments())
+                        task.status = DownloadStatus.CONNECTING
+                        task.speedBytesPerSec = 0L
+                        onProgressUpdate(task)
+                        delay((e.retryAfterMs ?: 1500L).coerceIn(1000L, 15000L))
+                        if (isPaused.get() || isCanceled.get()) break
                     }
                 }
             } catch (_: CancellationException) {} catch (e: LinkExpiredException) {
@@ -136,26 +149,23 @@ class DownloadEngine(
         val speedTracker = launch { trackSpeed() }; val activeJobs = CopyOnWriteArrayList<Job>()
         var audioOk = audioPart == null
         val rangeUnsupported = AtomicReference<RangeUnsupportedException?>(null)
+        val rateLimited = AtomicReference<RateLimitedException?>(null)
+        val unfinished = task.snapshotSegments().filter { !it.isFinished }
+        val useSequential = singleConnectionMode || unfinished.size <= 1
         try {
             supervisorScope {
-                for (segment in task.snapshotSegments()) {
-                    if (segment.isFinished || isPaused.get() || isCanceled.get() || rangeUnsupported.get() != null) continue
-                    if (isPaused.get() || isCanceled.get() || rangeUnsupported.get() != null) break
-                    activeJobs.add(launch {
-                        try { downloadSegmentWithRetry(segment, raf) } catch (_: CancellationException) {} catch (e: RangeUnsupportedException) {
-                            rangeUnsupported.set(e)
-                            activeJobs.forEach { it.cancel() }
-                        } catch (e: Exception) {
-                            handleWorkerFailure(e, this@supervisorScope)
-                        }
-                    })
-                }
-                if (audioPart != null && !audio.isNullOrBlank() && !isPaused.get() && !isCanceled.get() && rangeUnsupported.get() == null) {
+                if (useSequential) {
                     activeJobs.add(launch {
                         try {
-                            runWithTransientRetry(isDone = { audioOk || isPaused.get() || isCanceled.get() }) {
-                                audioOk = downloadAudioDirect(audio, audioPart)
-                                if (!audioOk && !isPaused.get() && !isCanceled.get()) throw Exception("Failed to download audio track")
+                            for (segment in task.snapshotSegments()) {
+                                if (segment.isFinished || isPaused.get() || isCanceled.get() || rangeUnsupported.get() != null) continue
+                                downloadSegmentWithRetry(segment, raf, stepDownOn429 = false)
+                            }
+                            if (audioPart != null && !audio.isNullOrBlank() && !isPaused.get() && !isCanceled.get() && rangeUnsupported.get() == null) {
+                                runWithTransientRetry(isDone = { audioOk || isPaused.get() || isCanceled.get() }, stepDownOn429 = false) {
+                                    audioOk = downloadAudioDirect(audio, audioPart)
+                                    if (!audioOk && !isPaused.get() && !isCanceled.get()) throw Exception("Failed to download audio track")
+                                }
                             }
                         } catch (_: CancellationException) {} catch (e: RangeUnsupportedException) {
                             rangeUnsupported.set(e)
@@ -164,10 +174,49 @@ class DownloadEngine(
                             handleWorkerFailure(e, this@supervisorScope)
                         }
                     })
+                } else {
+                    for ((idx, segment) in unfinished.withIndex()) {
+                        if (idx > 0) delay(35L)
+                        if (isPaused.get() || isCanceled.get() || rangeUnsupported.get() != null || rateLimited.get() != null) break
+                        activeJobs.add(launch {
+                            try { downloadSegmentWithRetry(segment, raf, stepDownOn429 = true) } catch (_: CancellationException) {} catch (e: RangeUnsupportedException) {
+                                rangeUnsupported.set(e)
+                                activeJobs.forEach { it.cancel() }
+                            } catch (e: RateLimitedException) {
+                                if (rateLimited.compareAndSet(null, e)) {
+                                    Log.w("DLREFRESH", "HTTP 429 on ${task.id}; stepping down to 1 connection while keeping progress")
+                                    activeJobs.forEach { it.cancel() }
+                                }
+                            } catch (e: Exception) {
+                                handleWorkerFailure(e, this@supervisorScope)
+                            }
+                        })
+                    }
+                    if (audioPart != null && !audio.isNullOrBlank() && !isPaused.get() && !isCanceled.get() && rangeUnsupported.get() == null && rateLimited.get() == null) {
+                        activeJobs.add(launch {
+                            try {
+                                runWithTransientRetry(isDone = { audioOk || isPaused.get() || isCanceled.get() }, stepDownOn429 = true) {
+                                    audioOk = downloadAudioDirect(audio, audioPart)
+                                    if (!audioOk && !isPaused.get() && !isCanceled.get()) throw Exception("Failed to download audio track")
+                                }
+                            } catch (_: CancellationException) {} catch (e: RangeUnsupportedException) {
+                                rangeUnsupported.set(e)
+                                activeJobs.forEach { it.cancel() }
+                            } catch (e: RateLimitedException) {
+                                if (rateLimited.compareAndSet(null, e)) {
+                                    Log.w("DLREFRESH", "HTTP 429 on audio ${task.id}; stepping down to 1 connection while keeping progress")
+                                    activeJobs.forEach { it.cancel() }
+                                }
+                            } catch (e: Exception) {
+                                handleWorkerFailure(e, this@supervisorScope)
+                            }
+                        })
+                    }
                 }
                 activeJobs.joinAll()
             }
             rangeUnsupported.get()?.let { throw it }
+            rateLimited.get()?.let { throw it }
             if (task.status == DownloadStatus.LINK_EXPIRED || task.status == DownloadStatus.FAILED) return@withContext
             if (!isPaused.get() && !isCanceled.get() && task.allSegmentsFinished()) {
                 synchronized(raf) { try { raf.close() } catch (_: Exception) {} }
@@ -244,22 +293,34 @@ class DownloadEngine(
         }
     }
 
-    private suspend fun downloadSegmentWithRetry(segment: DownloadSegment, raf: RandomAccessFile) =
-        runWithTransientRetry(isDone = { segment.isFinished }) { downloadSegment(segment, raf) }
+    private suspend fun downloadSegmentWithRetry(
+        segment: DownloadSegment,
+        raf: RandomAccessFile,
+        stepDownOn429: Boolean = false
+    ) =
+        runWithTransientRetry(isDone = { segment.isFinished }, stepDownOn429 = stepDownOn429) {
+            downloadSegment(segment, raf)
+        }
 
-    private suspend fun runWithTransientRetry(isDone: () -> Boolean, block: () -> Unit) {
+    private suspend fun runWithTransientRetry(
+        isDone: () -> Boolean,
+        stepDownOn429: Boolean = false,
+        block: () -> Unit
+    ) {
         var attempts = 0
         while (attempts < 5 && !isPaused.get() && !isCanceled.get() && !isDone()) {
             try { block(); return } catch (e: Exception) {
-                if (e is LinkExpiredException) throw e
+                if (e is LinkExpiredException || e is RangeUnsupportedException) throw e
+                if (e is RateLimitedException && stepDownOn429) throw e
                 if (isPaused.get() || isCanceled.get()) return
                 attempts++
                 val msg = e.message ?: ""
-                val isRetryable = msg.contains("429") || msg.contains("503") || msg.contains("504") || msg.contains("408") ||
+                val isRetryable = e is RateLimitedException || msg.contains("429") || msg.contains("503") || msg.contains("504") || msg.contains("408") ||
                     msg.contains("timeout", true) || e is java.net.SocketTimeoutException || e is java.net.ConnectException ||
                     e is java.net.UnknownHostException || e is DnsResolutionException
                 if (!isRetryable || attempts >= 5) throw e
-                val retryAfter = DownloadHttpHelper.parseRetryAfter(msg.substringAfter("Retry-After:", "").trim())
+                val retryAfter = (e as? RateLimitedException)?.retryAfterMs
+                    ?: DownloadHttpHelper.parseRetryAfter(msg.substringAfter("Retry-After:", "").trim())
                 delay((retryAfter ?: ((2000L * (1 shl (attempts - 1))) + Random.nextLong(200, 800))).coerceIn(1000L, 60000L))
             }
         }
@@ -369,6 +430,15 @@ class DownloadEngine(
                         }
                         Log.w("DLREFRESH", "$label $code at offset $cur (progress kept). Requesting fresh URL.")
                         throw LinkExpiredException()
+                    }
+                    if (code == 429) {
+                        val r = stream.header("Retry-After")
+                        val retryAfterMs = DownloadHttpHelper.parseRetryAfter(r)
+                        throw RateLimitedException("HTTP 429 ${if (r != null) "Retry-After:$r" else ""}".trim(), retryAfterMs)
+                    }
+                    if (code in setOf(408, 503, 504)) {
+                        val r = stream.header("Retry-After")
+                        throw Exception("HTTP $code ${if (r != null) "Retry-After:$r" else ""}".trim())
                     }
                     if (cur > 0L && code in 400..599) throw RangeUnsupportedException("Range denied (HTTP $code)")
                     if (cur > 0L && code == 200) throw RangeUnsupportedException("Server lacks range support")

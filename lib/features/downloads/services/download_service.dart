@@ -22,6 +22,7 @@ class DownloadService {
 
   final StreamController<DownloadTask> _taskStreamCtrl = StreamController<DownloadTask>.broadcast();
   final Map<String, _YouTubePending> _ytPending = {};
+  final Map<String, DownloadStatus> _latestStatuses = {};
 
   DownloadService._internal() {
     _eventChannel.receiveBroadcastStream().listen(
@@ -40,6 +41,7 @@ class DownloadService {
 
   void _initLoggingSubscriber() {
     downloadUpdates.listen((task) {
+      _latestStatuses[task.id] = task.status;
       if (task.status == DownloadStatus.linkExpired) {
         _handleLinkExpired(task);
       } else if (task.status == DownloadStatus.completed ||
@@ -224,8 +226,8 @@ class DownloadService {
         providedAudioUrl: audioUrl, providedAudioBytes: audioBytes ?? 0,
       );
       _ytPending[taskId] = pending;
-      _taskStreamCtrl.add(_pendingTask(pending, taskId, startNow ? DownloadStatus.connecting : DownloadStatus.paused));
-      if (startNow) unawaited(_resolveAndStartNative(taskId));
+      _taskStreamCtrl.add(_pendingTask(pending, taskId, startNow ? DownloadStatus.connecting : DownloadStatus.queued));
+      unawaited(_resolveAndStartNative(taskId));
       return true;
     }
 
@@ -391,12 +393,47 @@ class DownloadService {
   }
 
   Future<List<DownloadTask>> getActiveTasks() async {
-    final pendingTasks = _ytPending.entries.map((e) => _pendingTask(e.value, e.key, e.value.startNow ? DownloadStatus.connecting : DownloadStatus.paused)).toList();
+    final pendingTasks = _ytPending.entries
+        .map((e) => _pendingTask(e.value, e.key, e.value.startNow ? DownloadStatus.connecting : DownloadStatus.queued))
+        .toList();
     try {
       final raw = await _methodChannel.invokeMethod<List<dynamic>>('getTasks');
       final nativeList = raw == null ? <DownloadTask>[] : raw.map((dynamic item) => DownloadTask.fromMap(Map<dynamic, dynamic>.from(item as Map))).toList();
       return [...pendingTasks, ...nativeList];
     } catch (_) { return pendingTasks; }
+  }
+
+  Future<DownloadStatus?> getTaskStatus(String taskId) async {
+    final cached = _latestStatuses[taskId];
+    if (cached != null) return cached;
+    try {
+      final raw = await _methodChannel.invokeMethod<String>('getTaskStatus', {'taskId': taskId});
+      if (raw == null || raw.isEmpty) return null;
+      return DownloadStatus.fromString(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Returns true when [taskId] was placed into the active concurrency queue
+  /// (`DownloadStatus.queued`) rather than starting immediately.
+  Future<bool> isTaskQueued(String taskId, {bool startNow = true}) async {
+    if (!startNow) return false;
+    final pending = _ytPending[taskId];
+    if (pending != null) {
+      final otherPending = _ytPending.entries
+          .where((e) => e.key != taskId && e.value.startNow && !e.value.canceled)
+          .length;
+      try {
+        final state = await _methodChannel.invokeMapMethod<String, dynamic>('getQueueState');
+        final active = (state?['activeCount'] as num?)?.toInt() ?? 0;
+        final max = (state?['maxConcurrent'] as num?)?.toInt() ?? DownloadPreferencesService.instance.maxConcurrent;
+        return (active + otherPending) >= max;
+      } catch (_) {
+        return otherPending >= DownloadPreferencesService.instance.maxConcurrent;
+      }
+    }
+    return await getTaskStatus(taskId) == DownloadStatus.queued;
   }
 }
 

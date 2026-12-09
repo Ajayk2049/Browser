@@ -151,3 +151,12 @@ List<DownloadListEntry> buildGroupedDownloadEntries(
 
   return entries;
 }
+
+/// Computes 1-based FIFO queue positions for tasks in [DownloadStatus.queued].
+Map<String, int> buildQueuedTaskPositions(Iterable<DownloadTask> tasks) {
+  final queued = tasks.where((t) => t.status == DownloadStatus.queued).toList()
+    ..sort((a, b) => _taskTimestampMs(a).compareTo(_taskTimestampMs(b)));
+  return <String, int>{
+    for (var i = 0; i < queued.length; i++) queued[i].id: i + 1,
+  };
+}

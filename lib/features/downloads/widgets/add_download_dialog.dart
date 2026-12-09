@@ -11,10 +11,12 @@ import '../services/download_service.dart';
 import '../utils/direct_download_starter.dart';
 import '../utils/download_category_helper.dart';
 import '../utils/download_file_icons.dart';
+import '../utils/duplicate_download_helper.dart';
 import '../utils/url_metadata_helper.dart';
 import '../../browser/utils/platform_view_rendering.dart';
 import 'download_start_dossier.dart';
 import 'download_started_toast.dart';
+import 'duplicate_download_dialog.dart';
 import 'torrent_file_picker_modal.dart';
 
 /// "Download dossier" start sheet.
@@ -163,8 +165,10 @@ class _AddDownloadDialogState extends State<AddDownloadDialog> {
         if (cand.toLowerCase().endsWith('.torrent')) {
           cand = cand.substring(0, cand.length - '.torrent'.length);
         }
+        _ext = 'torrent';
+      } else {
+        _ext = UrlMetadataHelper.extractExtension(cand);
       }
-      _ext = isTor ? 'torrent' : 'bin';
     }
     _nameCtrl = TextEditingController(text: cand);
     _nameCtrl.addListener(_syncExtensionFromName);
@@ -317,7 +321,9 @@ class _AddDownloadDialogState extends State<AddDownloadDialog> {
         }
         if (widget.suggestedFileName == null || widget.suggestedFileName!.isEmpty) {
           _nameCtrl.text = meta.fileName;
-          _ext = meta.fileExtension;
+          if (meta.fileExtension != 'bin' || _ext.isEmpty || _ext == 'bin') {
+            _ext = meta.fileExtension;
+          }
           _sizeText = meta.totalBytes > 0
               ? formatDossierBytes(meta.totalBytes)
               : 'Stream (size resolved while downloading)';
@@ -366,20 +372,37 @@ class _AddDownloadDialogState extends State<AddDownloadDialog> {
     if (fileName.isEmpty) {
       fileName = widget.suggestedFileName ?? UrlMetadataHelper.extractCandidateName(rawUrl);
     }
-    fileName = fileName.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();
-    if (fileName.length > 120) fileName = fileName.substring(0, 120).trim();
-    final cleanExt = _ext.replaceAll('.', '').trim();
-    if (cleanExt.isNotEmpty && !fileName.toLowerCase().endsWith('.${cleanExt.toLowerCase()}')) {
-      fileName = '$fileName.$cleanExt';
-    }
+    fileName = sanitizeDownloadFileName(fileName, _ext);
+    final cleanExt = UrlMetadataHelper.extractExtension(fileName);
     final targetDir = DownloadCategoryHelper.ensureCategoryDir(
       _storagePath,
       extension: cleanExt,
       url: rawUrl,
       mediaType: widget.mediaType,
     );
-    final dest = '$targetDir${Platform.pathSeparator}$fileName';
+    var dest = '$targetDir${Platform.pathSeparator}$fileName';
     final ref = _refCtrl.text.trim();
+
+    final dupMatch = await DuplicateDownloadHelper.check(
+      destinationPath: dest,
+      url: rawUrl,
+    );
+    if (!mounted) return;
+    if (dupMatch != null) {
+      final action = await DuplicateDownloadDialog.show(context, match: dupMatch);
+      if (!mounted) return;
+      if (action == DuplicateDownloadAction.cancel) {
+        setState(() => _isSubmitting = false);
+        return;
+      }
+      if (action == DuplicateDownloadAction.keepBoth) {
+        dest = dupMatch.numberedPath;
+        fileName = dupMatch.numberedFileName;
+      } else if (action == DuplicateDownloadAction.replace) {
+        await DuplicateDownloadHelper.prepareReplace(dupMatch);
+        if (!mounted) return;
+      }
+    }
 
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
@@ -392,8 +415,9 @@ class _AddDownloadDialogState extends State<AddDownloadDialog> {
           }
         };
 
+    final taskId = DuplicateDownloadHelper.nextTaskId();
     final ok = await DownloadService().startDownload(
-      taskId: '${DateTime.now().millisecondsSinceEpoch}_${DateTime.now().microsecond}',
+      taskId: taskId,
       url: rawUrl,
       destinationPath: dest,
       segmentsCount: _supportsResume ? DownloadPreferencesService.instance.parts : 1,
@@ -413,11 +437,17 @@ class _AddDownloadDialogState extends State<AddDownloadDialog> {
     );
 
     if (!mounted) return;
-    setState(() => _isSubmitting = false);
     if (!ok) {
-      setState(() => _errorText = 'Could not start the download. Check the link or storage access.');
+      setState(() {
+        _isSubmitting = false;
+        _errorText = 'Could not start the download. Check the link or storage access.';
+      });
       return;
     }
+
+    final autoQueued = startNow ? await DownloadService().isTaskQueued(taskId, startNow: true) : false;
+    if (!mounted) return;
+    setState(() => _isSubmitting = false);
 
     navigator.pop(true);
     DownloadStartedToast.show(
@@ -425,7 +455,8 @@ class _AddDownloadDialogState extends State<AddDownloadDialog> {
       isDark: isDark,
       fileName: fileName,
       onView: onView,
-      queued: !startNow,
+      queued: !startNow || autoQueued,
+      autoQueued: autoQueued,
     );
   }
 

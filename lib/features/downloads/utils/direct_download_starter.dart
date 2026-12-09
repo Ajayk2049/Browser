@@ -5,7 +5,10 @@ import 'package:path_provider/path_provider.dart';
 import '../services/download_preferences_service.dart';
 import '../services/download_service.dart';
 import '../widgets/download_started_toast.dart';
+import '../widgets/duplicate_download_dialog.dart';
 import 'download_category_helper.dart';
+import 'download_file_icons.dart';
+import 'duplicate_download_helper.dart';
 import 'url_metadata_helper.dart';
 
 /// Starts a download immediately without showing the confirmation sheet when
@@ -101,12 +104,8 @@ class DirectDownloadStarter {
       ext = isMag ? 'torrent' : UrlMetadataHelper.extractExtension(fileName);
     }
 
-    fileName = fileName.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();
-    if (fileName.length > 120) fileName = fileName.substring(0, 120).trim();
-    final cleanExt = ext.replaceAll('.', '').trim();
-    if (cleanExt.isNotEmpty && !fileName.toLowerCase().endsWith('.${cleanExt.toLowerCase()}')) {
-      fileName = '$fileName.$cleanExt';
-    }
+    fileName = sanitizeDownloadFileName(fileName, ext);
+    final cleanExt = UrlMetadataHelper.extractExtension(fileName);
 
     final targetDir = DownloadCategoryHelper.ensureCategoryDir(
       storagePath,
@@ -114,9 +113,26 @@ class DirectDownloadStarter {
       url: finalUrl,
       mediaType: mediaType,
     );
-    final dest = '$targetDir${Platform.pathSeparator}$fileName';
+    var dest = '$targetDir${Platform.pathSeparator}$fileName';
+    final dupMatch = await DuplicateDownloadHelper.check(
+      destinationPath: dest,
+      url: finalUrl,
+    );
+    if (dupMatch != null) {
+      if (!context.mounted) return false;
+      final action = await DuplicateDownloadDialog.show(context, match: dupMatch);
+      if (action == DuplicateDownloadAction.cancel) return false;
+      if (action == DuplicateDownloadAction.keepBoth) {
+        dest = dupMatch.numberedPath;
+        fileName = dupMatch.numberedFileName;
+      } else if (action == DuplicateDownloadAction.replace) {
+        await DuplicateDownloadHelper.prepareReplace(dupMatch);
+      }
+    }
+
+    final taskId = DuplicateDownloadHelper.nextTaskId();
     final ok = await DownloadService().startDownload(
-      taskId: '${DateTime.now().millisecondsSinceEpoch}_${DateTime.now().microsecond}',
+      taskId: taskId,
       url: finalUrl,
       destinationPath: dest,
       segmentsCount: supportsResume ? DownloadPreferencesService.instance.parts : 1,
@@ -133,12 +149,14 @@ class DirectDownloadStarter {
     );
 
     if (ok && messenger != null) {
+      final autoQueued = await DownloadService().isTaskQueued(taskId, startNow: true);
       DownloadStartedToast.show(
         messenger: messenger,
         isDark: isDark,
         fileName: fileName,
         onView: onView,
-        queued: false,
+        queued: autoQueued,
+        autoQueued: autoQueued,
       );
     }
     return ok;

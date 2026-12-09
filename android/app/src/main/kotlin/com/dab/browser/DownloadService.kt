@@ -126,6 +126,7 @@ class DownloadService : Service() {
         }
     }
 
+    @Synchronized
     fun startDownload(taskId: String, url: String, destinationPath: String, segmentsCount: Int = 8, startNow: Boolean = true, referer: String? = null, totalBytes: Long = -1L, audioUrl: String? = null, audioBytes: Long = 0L, requestHeaders: String? = null, selectedFileIndices: String? = null) {
         val isTor = TorrentEngine.isMagnetOrTorrent(url); val isYt = url.contains("googlevideo.com") || audioUrl != null
         val finalSegs = if (isYt) 1 else segmentsCount.coerceIn(1, 16)
@@ -136,7 +137,15 @@ class DownloadService : Service() {
         if (!requestHeaders.isNullOrBlank()) task.requestHeaders = requestHeaders
         if (!selectedFileIndices.isNullOrBlank()) task.selectedFileIndicesJson = selectedFileIndices
         db.upsertTask(task)
-        if (startNow) enqueueTask(task) else { task.status = DownloadStatus.PAUSED; dispatchProgress(task, isStateChange = true) }
+        if (startNow) {
+            enqueueTask(task)
+        } else {
+            task.status = DownloadStatus.QUEUED
+            task.speedBytesPerSec = 0L
+            if (!taskQueue.contains(task.id)) taskQueue.add(task.id)
+            db.upsertTask(task)
+            dispatchProgress(task, isStateChange = true)
+        }
     }
 
     private fun getHost(url: String): String = try { java.net.URL(url).host } catch (_: Exception) { "" }
@@ -177,13 +186,13 @@ class DownloadService : Service() {
             val tEngine = activeTorrentEngines.getOrPut(task.id) {
                 TorrentEngine(applicationContext, task) { updated ->
                     dispatchProgress(updated, db = db) { updateNotification(it) }
-                    if (updated.status == DownloadStatus.COMPLETED || updated.status == DownloadStatus.FAILED) {
+                    if (updated.status in listOf(DownloadStatus.COMPLETED, DownloadStatus.FAILED, DownloadStatus.CANCELED, DownloadStatus.PAUSED)) {
                         val removed = activeTorrentEngines.remove(task.id)
                         if (removed != null && updated.status == DownloadStatus.COMPLETED) {
                             MediaStoreScanner.scan(applicationContext, updated.destinationPath)
                         }
+                        processQueue(); checkAutoStop()
                     }
-                    if (updated.status in listOf(DownloadStatus.COMPLETED, DownloadStatus.FAILED, DownloadStatus.CANCELED, DownloadStatus.PAUSED)) { processQueue(); checkAutoStop() }
                 }
             }
             val effectiveDl = if (task.speedLimitBytesPerSec > 0) task.speedLimitBytesPerSec else globalSpeedLimitBytesPerSec
@@ -252,15 +261,27 @@ class DownloadService : Service() {
     @Synchronized
     private fun processQueue() {
         var slots = maxConcurrentDownloads - activeDownloadCount()
-        while (slots > 0 && taskQueue.isNotEmpty()) {
-            val nextId = taskQueue.poll() ?: break
-            val next = allTasks[nextId]
-            if (next != null && next.status == DownloadStatus.QUEUED) {
-                launchEngine(next); slots--
+        while (slots > 0) {
+            var next: DownloadTask? = null
+            while (taskQueue.isNotEmpty()) {
+                val nextId = taskQueue.poll() ?: break
+                val cand = allTasks[nextId]
+                if (cand != null && cand.status == DownloadStatus.QUEUED) {
+                    next = cand
+                    break
+                }
             }
+            if (next == null) {
+                next = allTasks.values
+                    .filter { it.status == DownloadStatus.QUEUED }
+                    .minByOrNull { it.createdAtMs }
+            }
+            if (next == null) break
+            launchEngine(next); slots--
         }
     }
 
+    @Synchronized
     fun pauseDownload(taskId: String) {
         if (activeDirectStreamTasks.contains(taskId) || pausedDirectStreamTasks.contains(taskId)) {
             pausedDirectStreamTasks.add(taskId)
@@ -279,6 +300,7 @@ class DownloadService : Service() {
         processQueue(); checkAutoStop()
     }
 
+    @Synchronized
     fun resumeDownload(taskId: String) {
         if (pausedDirectStreamTasks.remove(taskId)) {
             activeDirectStreamTasks.add(taskId)
@@ -291,6 +313,7 @@ class DownloadService : Service() {
         allTasks[taskId]?.let { enqueueTask(it) }
     }
     fun cancelDownload(taskId: String) = deleteDownload(taskId, deleteFile = false)
+    @Synchronized
     fun deleteDownload(taskId: String, deleteFile: Boolean = false) {
         taskQueue.remove(taskId); lastEmitTimes.remove(taskId); lastDbSaveTimes.remove(taskId); lastNotifyTimes.remove(taskId); val task = allTasks.remove(taskId)
         if (activeDirectStreamTasks.contains(taskId) || pausedDirectStreamTasks.contains(taskId)) {
@@ -312,6 +335,7 @@ class DownloadService : Service() {
         db.deleteTask(taskId); processQueue(); checkAutoStop()
     }
 
+    @Synchronized
     fun pauseAll() {
         taskQueue.clear()
         allTasks.values.forEach { if (it.status == DownloadStatus.QUEUED) { it.status = DownloadStatus.PAUSED; db.upsertTask(it); dispatchProgress(it, isStateChange = true) } }
@@ -320,12 +344,14 @@ class DownloadService : Service() {
         checkAutoStop()
     }
 
+    @Synchronized
     fun resumeAll() {
         allTasks.values
             .filter { it.status == DownloadStatus.PAUSED && !pausedDirectStreamTasks.contains(it.id) }
             .forEach { enqueueTask(it) }
         pausedDirectStreamTasks.toList().forEach { resumeDownload(it) }
     }
+    @Synchronized
     fun setMaxConcurrent(limit: Int) { maxConcurrentDownloads = limit.coerceAtLeast(1); processQueue() }
     fun setSpeedLimit(taskId: String?, bytesPerSec: Long, isUpload: Boolean = false) {
         val limit = bytesPerSec.coerceAtLeast(0L)
@@ -379,6 +405,7 @@ class DownloadService : Service() {
         } catch (_: Exception) {}
     }
 
+    @Synchronized
     fun onDirectTaskFinished() {
         processQueue()
         checkAutoStop()

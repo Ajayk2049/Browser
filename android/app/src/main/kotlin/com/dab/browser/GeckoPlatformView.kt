@@ -768,7 +768,8 @@ class GeckoPlatformView(
 
             override fun onExternalResponse(s: GeckoSession, response: WebResponse) {
                 val url = response.uri
-                if (response.body != null && WebResponseDownloader.shouldStreamDirectly(url)) {
+                val direct = response.body != null && WebResponseDownloader.shouldStreamDirectly(url)
+                if (direct) {
                     WebResponseDownloader.streamToDownloads(geckoContext, response)
                     return
                 }

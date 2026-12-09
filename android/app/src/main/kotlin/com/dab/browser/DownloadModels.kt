@@ -17,6 +17,9 @@ class LinkExpiredException(msg: String = "LINK_EXPIRED") : Exception(msg)
 /** Server ignored/rejected a byte-range request; the engine should restart as one stream. */
 class RangeUnsupportedException(msg: String = "Server lacks range support") : Exception(msg)
 
+/** Server returned HTTP 429; reduce concurrent segment streams while preserving progress. */
+class RateLimitedException(msg: String = "HTTP 429", val retryAfterMs: Long? = null) : Exception(msg)
+
 data class DownloadSegment(
     val index: Int,
     val startByte: Long,

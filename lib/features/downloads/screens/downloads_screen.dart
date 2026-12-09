@@ -11,6 +11,7 @@ import '../widgets/add_download_dialog.dart';
 import '../widgets/delete_download_dialog.dart';
 import '../widgets/download_parts_dialog.dart';
 import '../widgets/download_speed_dial_fab.dart';
+import '../widgets/download_status_badge.dart';
 import '../widgets/download_storage_card.dart';
 import '../widgets/download_task_card.dart';
 import '../widgets/downloads_list_widgets.dart';
@@ -163,6 +164,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       filterDownloadTasks(_tasks.values, _selectedFilter),
       sortBy: DownloadPreferencesService.instance.sortBy,
     );
+    final queuePositions = buildQueuedTaskPositions(_tasks.values);
 
     return PopScope(
       canPop: !_isSelectionMode,
@@ -208,6 +210,12 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                         onSelected: (f) => setState(() => _selectedFilter = f),
                       ),
                       const SizedBox(height: AppSpacing.x4),
+                      if (queuePositions.isNotEmpty)
+                        DownloadsQueueBanner(
+                          queuedCount: queuePositions.length,
+                          maxConcurrentLabel: DownloadPreferencesService.instance.maxConcurrentLabel,
+                          isDark: isDark,
+                        ),
                     ],
                   ),
                 ),
@@ -227,7 +235,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                   sliver: SliverList.builder(
                     addAutomaticKeepAlives: false,
                     itemCount: entries.length,
-                    itemBuilder: (context, index) => _buildEntryRow(entries[index], index == 0, isDark),
+                    itemBuilder: (context, index) => _buildEntryRow(entries[index], index == 0, isDark, queuePositions),
                   ),
                 ),
             ],
@@ -249,7 +257,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     );
   }
 
-  Widget _buildEntryRow(DownloadListEntry entry, bool isFirst, bool isDark) {
+  Widget _buildEntryRow(DownloadListEntry entry, bool isFirst, bool isDark, Map<String, int> queuePositions) {
     if (entry is DownloadDateHeader) {
       return DownloadDateSectionHeader(
         label: entry.label,
@@ -265,6 +273,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
         task: task,
         selectionMode: _isSelectionMode,
         isSelected: _selectedIds.contains(task.id),
+        queuePosition: queuePositions[task.id],
         onTap: () async {
           if (_isSelectionMode) {
             _toggleSelected(task.id);

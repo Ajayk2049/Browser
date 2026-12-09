@@ -47,7 +47,9 @@ void main() async {
       AppearanceSettingsService.instance.init(),
       BrowserBehaviorSettingsService.instance.init(),
       SitePermissionsService.instance.init(),
-      DownloadPreferencesService.instance.init(),
+      DownloadPreferencesService.instance.init().then((_) {
+        DownloadService().setMaxConcurrentDownloads(DownloadPreferencesService.instance.maxConcurrent);
+      }),
     ]);
     AppVersionService.instance.scheduleBackgroundCheck();
   });

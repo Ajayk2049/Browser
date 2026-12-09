@@ -42,40 +42,6 @@ class _DirectDownloadDetailsScreenState extends State<DirectDownloadDetailsScree
     super.dispose();
   }
 
-  bool get _isYouTubeTask {
-    final haystack = '${_task.url} ${_task.referer ?? ''} ${_task.audioUrl ?? ''}'.toLowerCase();
-    return haystack.contains('youtube.com') ||
-        haystack.contains('youtu.be') ||
-        haystack.contains('googlevideo.com');
-  }
-
-  bool _isVideoName(String lower) =>
-      lower.endsWith('.mp4') ||
-      lower.endsWith('.mkv') ||
-      lower.endsWith('.webm') ||
-      lower.endsWith('.avi') ||
-      lower.endsWith('.mov') ||
-      lower.endsWith('.m4v') ||
-      lower.endsWith('.ts') ||
-      lower.endsWith('.m3u8') ||
-      lower.endsWith('.mpd');
-
-  IconData _getFileIcon(String name) {
-    final lower = name.toLowerCase();
-    if (lower.endsWith('.iso') || lower.endsWith('.img') || lower.endsWith('.dmg')) return PhosphorIcons.disc;
-    if (lower.endsWith('.flac') || lower.endsWith('.mp3') || lower.endsWith('.wav') || lower.endsWith('.m4a')) return PhosphorIcons.musicNote;
-    if (lower.endsWith('.pdf')) return PhosphorIcons.filePdf;
-    if (lower.endsWith('.doc') || lower.endsWith('.docx') || lower.endsWith('.txt')) return PhosphorIcons.fileText;
-    if (isImageFileName(lower)) return PhosphorIcons.image;
-    if (_isVideoName(lower)) {
-      return _isYouTubeTask ? PhosphorIcons.youtubeLogo : PhosphorIcons.video;
-    }
-    if (lower.endsWith('.zip')) return PhosphorIcons.fileZip;
-    if (lower.endsWith('.rar')) return PhosphorIcons.fileArchive;
-    if (lower.endsWith('.7z') || lower.endsWith('.tar')) return PhosphorIcons.archive;
-    return PhosphorIcons.file;
-  }
-
   String _fileName() {
     final raw = _task.destinationPath.isNotEmpty ? _task.destinationPath : _task.url;
     return raw.split('/').lastOrNull ?? 'download_${_task.id}';
@@ -161,10 +127,11 @@ class _DirectDownloadDetailsScreenState extends State<DirectDownloadDetailsScree
         isDark: isDark,
         isDownloading: isDownloading,
         isCompleted: _task.status == DownloadStatus.completed,
+        isQueued: _task.status == DownloadStatus.queued,
         onTogglePlayPause: () {
           if (_task.status == DownloadStatus.completed) {
             _service.resumeDownload(_task.id);
-          } else if (isDownloading) {
+          } else if (isDownloading || _task.status == DownloadStatus.queued) {
             _service.pauseDownload(_task.id);
           } else {
             _service.resumeDownload(_task.id);
@@ -189,7 +156,7 @@ class _DirectDownloadDetailsScreenState extends State<DirectDownloadDetailsScree
               Container(
                 width: 44, height: 44,
                 decoration: BoxDecoration(color: isDark ? const Color(0xFF1E2533) : const Color(0xFFF1F5F9), shape: BoxShape.circle),
-                child: Icon(_getFileIcon(_fileName()), size: 22, color: fgColor),
+                child: Icon(resolveDownloadFileIcon(_task, _fileName()), size: 22, color: fgColor),
               ),
               const SizedBox(width: 12.0),
               Expanded(
@@ -209,7 +176,7 @@ class _DirectDownloadDetailsScreenState extends State<DirectDownloadDetailsScree
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(_task.progressPercentage, style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w700, color: fgColor)),
-              Text(isDone ? 'Completed in ${_task.elapsedFormatted}' : '${_task.etaFormatted} left • ${_task.speedFormatted}', style: TextStyle(fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.w500, color: subColor)),
+              Text(DownloadDetailComponents.buildProgressSummary(_task), style: TextStyle(fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.w500, color: subColor)),
             ],
           ),
           const SizedBox(height: 8.0),

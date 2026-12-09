@@ -1,8 +1,27 @@
 import 'package:flutter/material.dart';
+import '../models/download_task.dart';
 
 /// Reusable details row and card widgets for download details screens.
 /// Complies with rules.md §13, §29.2 (< 250 lines).
 class DownloadDetailComponents {
+  static String buildProgressSummary(DownloadTask task) {
+    switch (task.status) {
+      case DownloadStatus.completed:
+        return 'Completed in ${task.elapsedFormatted}';
+      case DownloadStatus.queued:
+        return 'In queue • Waiting for open slot';
+      case DownloadStatus.paused:
+        return 'Paused';
+      case DownloadStatus.connecting:
+        return 'Connecting...';
+      case DownloadStatus.linkExpired:
+        return 'Refreshing stream link...';
+      case DownloadStatus.failed:
+        return task.errorMessage?.isNotEmpty == true ? task.errorMessage! : 'Failed';
+      default:
+        return '${task.etaFormatted} left • ${task.speedFormatted}';
+    }
+  }
   static Widget buildProgressBar({required double progress, required bool isDark}) {
     final trackColor = isDark ? const Color(0xFF263042) : const Color(0xFFCBD5E1);
     final trackBorder = isDark ? const Color(0xFF475569) : const Color(0xFF94A3B8);
@@ -133,10 +152,12 @@ class DownloadDetailComponents {
     required bool isDark,
     required bool isDownloading,
     required bool isCompleted,
+    bool isQueued = false,
     required VoidCallback onTogglePlayPause,
     required VoidCallback onShare,
     required VoidCallback onDelete,
   }) {
+    final canPause = isDownloading || isQueued;
     return Container(
       color: scaffoldBg,
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -151,8 +172,10 @@ class DownloadDetailComponents {
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
             _buildActionItem(
-              icon: isCompleted ? Icons.refresh : (isDownloading ? Icons.pause : Icons.play_arrow),
-              label: isCompleted ? 'Redownload' : (isDownloading ? 'Pause' : 'Resume'),
+              icon: isCompleted
+                  ? Icons.refresh
+                  : (isQueued ? Icons.hourglass_empty : (isDownloading ? Icons.pause : Icons.play_arrow)),
+              label: isCompleted ? 'Redownload' : (canPause ? 'Pause' : 'Resume'),
               color: fgColor,
               onTap: onTogglePlayPause,
             ),
