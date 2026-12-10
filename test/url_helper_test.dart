@@ -72,6 +72,25 @@ void main() {
     });
   });
 
+  group('UrlHelper.isDisplayableWebUrl', () {
+    test('accepts loadable web documents only', () {
+      expect(UrlHelper.isDisplayableWebUrl('https://example.com/a?b=1#c'), isTrue);
+      expect(UrlHelper.isDisplayableWebUrl('HTTP://example.com'), isTrue);
+      expect(UrlHelper.isDisplayableWebUrl('file:///sdcard/page.html'), isTrue);
+      expect(UrlHelper.isDisplayableWebUrl('data:text/html,<h1>hi</h1>'), isTrue);
+    });
+
+    test('rejects transient engine docs and external app schemes', () {
+      expect(UrlHelper.isDisplayableWebUrl('about:blank'), isFalse);
+      expect(UrlHelper.isDisplayableWebUrl('about:neterror?e=dnsNotFound'), isFalse);
+      expect(UrlHelper.isDisplayableWebUrl('mailto:test@example.com'), isFalse);
+      expect(UrlHelper.isDisplayableWebUrl('tel:+10000000000'), isFalse);
+      expect(UrlHelper.isDisplayableWebUrl('intent://scan/#Intent;scheme=zxing;end'), isFalse);
+      expect(UrlHelper.isDisplayableWebUrl('whatsapp://send?text=hi'), isFalse);
+      expect(UrlHelper.isDisplayableWebUrl(''), isFalse);
+    });
+  });
+
   group('UrlHelper.isDownloadable', () {
     test('identifies downloadable extensions and magnet links', () {
       expect(UrlHelper.isDownloadable('https://example.com/file.apk'), isTrue);

@@ -16,7 +16,7 @@ mixin _BrowserTabsMixin on _BrowserCoreMixin, _BrowserChromeMixin, State<Browser
   void _handleExternalUrl(String url) {
     if (UrlHelper.isDownloadable(url)) {
       _promptDownload(url);
-    } else {
+    } else if (UrlHelper.isDisplayableWebUrl(url)) {
       _openInNewTab(url, isPrivate: false);
     }
   }
@@ -35,6 +35,8 @@ mixin _BrowserTabsMixin on _BrowserCoreMixin, _BrowserChromeMixin, State<Browser
       final hasExternalOrUserTab = _normalTabs.any((t) => !t.isHome);
       final restoredTabs = <BrowserTabSession>[];
       for (final rec in snapshot.tabs) {
+        // Never restore external schemes or transient engine documents.
+        if (!UrlHelper.isDisplayableWebUrl(rec.url)) continue;
         final tab = BrowserTabSession(
           id: 'tab-${_tabSequence++}',
           controller: GeckoBrowserController(),
@@ -65,6 +67,7 @@ mixin _BrowserTabsMixin on _BrowserCoreMixin, _BrowserChromeMixin, State<Browser
           if (startupUrl != null && startupUrl.isNotEmpty) {
             _activeTab
               ..url = startupUrl
+              ..requestedUrl = UrlHelper.isDisplayableWebUrl(startupUrl) ? startupUrl : ''
               ..lastAccessedAtMs = DateTime.now().millisecondsSinceEpoch;
             _urlController.text = startupUrl;
           }

@@ -21,6 +21,7 @@ mixin _BrowserNavigationMixin
         ..error = null
         ..pageError = null
         ..url = resolvedUrl
+        ..requestedUrl = resolvedUrl
         ..lastAccessedAtMs = DateTime.now().millisecondsSinceEpoch;
       _urlController.text = resolvedUrl;
       _detectedMedia.clear();
@@ -34,6 +35,7 @@ mixin _BrowserNavigationMixin
     setState(() {
       _activeTab
         ..url = _homeUrl
+        ..requestedUrl = ''
         ..title = 'Home'
         ..error = null
         ..pageError = null

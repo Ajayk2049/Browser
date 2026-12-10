@@ -63,7 +63,7 @@ mixin _BrowserCoreMixin on State<BrowserScreen> {
     TabPersistenceService.instance.saveSession(
       [
         for (final t in _normalTabs)
-          if (!t.isHome)
+          if (!t.isHome && UrlHelper.isDisplayableWebUrl(t.url))
             TabPersistenceRecord(
               id: t.id,
               url: t.url,
@@ -71,7 +71,7 @@ mixin _BrowserCoreMixin on State<BrowserScreen> {
               lastAccessedAtMs: t.lastAccessedAtMs,
             ),
       ],
-      activeTabUrl: _isPrivateMode || _activeTab.isHome ? null : _activeTab.url,
+      activeTabUrl: _isPrivateMode || _activeTab.isHome || !UrlHelper.isDisplayableWebUrl(_activeTab.url) ? null : _activeTab.url,
     );
   }
 

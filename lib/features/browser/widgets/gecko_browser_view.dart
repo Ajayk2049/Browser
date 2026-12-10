@@ -47,6 +47,16 @@ class GeckoBrowserController {
     await _channel?.invokeMethod('reload');
   }
 
+  /// Retries the last user-intended destination. Native decides between a
+  /// plain reload and re-navigating to the preserved requested URL.
+  Future<void> retry() async {
+    await _channel?.invokeMethod('retry');
+  }
+
+  Future<void> stop() async {
+    await _channel?.invokeMethod('stop');
+  }
+
   Future<void> exitFullScreen() async {
     await _channel?.invokeMethod('exitFullScreen');
   }

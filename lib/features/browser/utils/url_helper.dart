@@ -60,6 +60,17 @@ class UrlHelper {
     return engine.buildSearchUrl(trimmed, customQueryUrl: customQueryUrl);
   }
 
+  /// True for locations that represent a loadable web document. External app
+  /// schemes (mailto:, tel:, intent:, whatsapp:, ...) and transient engine
+  /// documents (about:neterror, about:blank, ...) must never become tab URLs.
+  static bool isDisplayableWebUrl(String urlStr) {
+    final lower = urlStr.trim().toLowerCase();
+    return lower.startsWith('http://') ||
+        lower.startsWith('https://') ||
+        lower.startsWith('file:') ||
+        lower.startsWith('data:');
+  }
+
   /// Checks if the URL represents a downloadable binary, magnet link, or torrent resource.
   static bool isDownloadable(String urlStr) {
     final trimmed = urlStr.trim();

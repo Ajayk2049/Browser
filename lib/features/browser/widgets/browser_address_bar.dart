@@ -19,6 +19,7 @@ class BrowserAddressBar extends StatefulWidget {
   final VoidCallback? onToggleBookmark;
   final VoidCallback? onOpenPageInfo;
   final VoidCallback onReload;
+  final VoidCallback? onStop;
   final bool isLoading;
   final SearchEngine selectedEngine;
   final ValueChanged<SearchEngine>? onEngineChanged;
@@ -35,6 +36,7 @@ class BrowserAddressBar extends StatefulWidget {
     this.onToggleBookmark,
     this.onOpenPageInfo,
     required this.onReload,
+    this.onStop,
     this.isLoading = false,
     this.selectedEngine = SearchEngine.google,
     this.onEngineChanged,
@@ -233,6 +235,7 @@ class _BrowserAddressBarState extends State<BrowserAddressBar> {
     final borderCol = hasFocus ? (isPriv ? Colors.white : colorScheme.primary.withValues(alpha: 0.8)) : idleBorder;
     final boxBg = isPriv ? const Color(0xFF1E2433) : colorScheme.surfaceContainerHighest;
     final showClear = hasFocus && widget.controller.text.isNotEmpty;
+    final showStop = !showClear && widget.isLoading && widget.onStop != null;
 
     return TapRegion(
       groupId: _tapRegionGroupId,
@@ -346,13 +349,21 @@ class _BrowserAddressBarState extends State<BrowserAddressBar> {
                                   _removeOverlay();
                                 },
                               )
-                            : IconButton(
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(),
-                                tooltip: 'Reload',
-                                icon: Icon(PhosphorIcons.arrowClockwise, size: 20, color: fgVariant),
-                                onPressed: widget.onReload,
-                              ),
+                            : showStop
+                                ? IconButton(
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(),
+                                    tooltip: 'Stop',
+                                    icon: Icon(PhosphorIcons.x, size: 20, color: fgVariant),
+                                    onPressed: widget.onStop,
+                                  )
+                                : IconButton(
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(),
+                                    tooltip: 'Reload',
+                                    icon: Icon(PhosphorIcons.arrowClockwise, size: 20, color: fgVariant),
+                                    onPressed: widget.onReload,
+                                  ),
                       ),
                     ],
                   ),

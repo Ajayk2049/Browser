@@ -46,18 +46,31 @@ class BrowserTabViewport extends StatelessWidget {
     required this.onSync,
   });
 
+  /// A location that may replace the tab's displayed URL. Transient engine
+  /// documents (about:neterror, etc.) and external app schemes are rejected;
+  /// about:blank is allowed only when the user explicitly navigated to it.
+  bool _isDisplayableLocation(String url) {
+    return UrlHelper.isDisplayableWebUrl(url) || (url == 'about:blank' && tab.requestedUrl == 'about:blank');
+  }
+
   @override
   Widget build(BuildContext context) {
     return KeyedSubtree(
       key: ValueKey(tab.id),
       child: GeckoBrowserView(
-        initialUrl: tab.url,
+        initialUrl: tab.requestedUrl.isNotEmpty ? tab.requestedUrl : tab.url,
         controller: tab.controller,
         isPrivate: tab.isPrivate,
         isActive: isActive,
         isDesktopMode: tab.isDesktopMode,
         onPageStarted: (url) {
-          tab..url = url..isLoading = true..error = null..pageError = null;
+          if (!_isDisplayableLocation(url)) return;
+          tab
+            ..url = url
+            ..requestedUrl = url
+            ..isLoading = true
+            ..error = null
+            ..pageError = null;
           if (isActive) {
             onLoadingProgressChanged?.call(0.05);
             onUrlChanged(url);
@@ -65,7 +78,7 @@ class BrowserTabViewport extends StatelessWidget {
         },
         onPageFinished: (ok) {
           tab.isLoading = false;
-          if (ok && tab.url.isNotEmpty && !tab.isHome && !tab.isPrivate) {
+          if (ok && tab.url.isNotEmpty && !tab.isHome && !tab.isPrivate && UrlHelper.isDisplayableWebUrl(tab.url)) {
             HistoryService.instance.recordVisit(url: tab.url, title: tab.title);
             onNavigationSettled?.call();
           }
@@ -86,8 +99,10 @@ class BrowserTabViewport extends StatelessWidget {
           }
         },
         onLocationChanged: (url) {
-          if (url.isEmpty) return;
-          tab.url = url;
+          if (url.isEmpty || !_isDisplayableLocation(url)) return;
+          tab
+            ..url = url
+            ..requestedUrl = url;
           if (isActive) {
             onUrlChanged(url);
             if (UrlHelper.isDownloadable(url)) onDownloadPrompt(url);
@@ -113,9 +128,12 @@ class BrowserTabViewport extends StatelessWidget {
           if (isActive) onSync();
         },
         onWebResourceError: (uri, code, errorKey, categoryName) {
+          if (tab.requestedUrl.isEmpty && uri.isNotEmpty && UrlHelper.isDisplayableWebUrl(uri)) {
+            tab.requestedUrl = uri;
+          }
           tab
             ..pageError = BrowserPageError(
-              uri: uri.isNotEmpty ? uri : tab.url,
+              uri: uri.isNotEmpty ? uri : tab.requestedUrl.isNotEmpty ? tab.requestedUrl : tab.url,
               errorKey: errorKey,
               categoryName: categoryName,
               code: code,

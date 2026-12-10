@@ -132,6 +132,11 @@ class GeckoPlatformView(
     private var runtime: GeckoRuntime? = null
     private var currentTitle: String = ""
     private var currentPageUrl: String = ""
+    /** Last user-intended destination, preserved across errors and blank commits. */
+    private var requestedUrl: String = ""
+    private var loadInProgress: Boolean = false
+    private var loadFailed: Boolean = false
+    private var committedOk: Boolean = false
     /// Tab selection state (true while this tab is the visible tab in the browser).
     private var isTabActive: Boolean = creationParams?.get("isActive") as? Boolean ?: true
     /// App visibility state, independent from tab selection.
@@ -191,6 +196,8 @@ class GeckoPlatformView(
 
         val initialUrl = creationParams?.get("initialUrl") as? String
         if (!initialUrl.isNullOrEmpty()) {
+            if (isDisplayableWebUrl(initialUrl)) requestedUrl = initialUrl
+            loadInProgress = true
             session.loadUri(initialUrl)
         }
     }
@@ -324,13 +331,23 @@ class GeckoPlatformView(
     }
 
     /**
-     * Reloads the current page. A killed/crashed session must be reopened before
-     * it can navigate, so route the reload through the recovery path.
+     * Retries the last user-intended destination. A plain reload is used only
+     * when a page actually committed successfully; hung, failed or blank
+     * navigations re-navigate to [requestedUrl] instead of reloading
+     * about:blank. A killed/crashed session is reopened first.
      */
-    private fun reloadCurrentPage() {
+    private fun retryNavigation() {
         if (needsSessionRecovery || !session.isOpen) {
             needsSessionRecovery = false
             recoverSession()
+            return
+        }
+        val target = requestedUrl
+        if ((loadInProgress || loadFailed || !committedOk) && target.isNotEmpty()) {
+            loadFailed = false
+            committedOk = false
+            loadInProgress = true
+            session.loadUri(target)
         } else {
             session.reload()
         }
@@ -346,7 +363,7 @@ class GeckoPlatformView(
         // (e.g. the session died without a navigation event).
         geckoView.removeCallbacks(refreshTimeout)
         geckoView.postDelayed(refreshTimeout, 12_000)
-        reloadCurrentPage()
+        retryNavigation()
     }
 
     private fun finishPullToRefresh() {
@@ -499,6 +516,19 @@ class GeckoPlatformView(
         }
     }
 
+    /** Locations that may become the tab's displayed/requested URL. */
+    private fun isDisplayableWebUrl(url: String): Boolean {
+        val lower = url.lowercase()
+        return lower.startsWith("http://") ||
+            lower.startsWith("https://") ||
+            lower.startsWith("file:") ||
+            lower.startsWith("data:")
+    }
+
+    /** about:blank is only a tab location when the user explicitly loaded it. */
+    private fun isDisplayableLocation(url: String): Boolean =
+        isDisplayableWebUrl(url) || (url == "about:blank" && requestedUrl == "about:blank")
+
     private fun isDownloadable(url: String): Boolean {
         val clean = url.substringBefore('?').substringBefore('#')
         return downloadExtensions.any { clean.endsWith(it) } || url.contains(".torrent")
@@ -624,8 +654,13 @@ class GeckoPlatformView(
                 perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>,
                 hasUserGesture: Boolean
             ) {
-                currentPageUrl = url ?: ""
-                invokeFlutter("onLocationChange", mapOf("url" to currentPageUrl))
+                val location = url ?: ""
+                // Ignore about:neterror/about:blank commits and external app
+                // schemes: they must never overwrite the tab's URL or address bar.
+                if (!isDisplayableLocation(location)) return
+                currentPageUrl = location
+                requestedUrl = location
+                invokeFlutter("onLocationChange", mapOf("url" to location))
             }
 
             override fun onCanGoBack(s: GeckoSession, canGoBack: Boolean) {
@@ -692,6 +727,8 @@ class GeckoPlatformView(
             }
 
             override fun onLoadError(s: GeckoSession, uri: String?, error: WebRequestError): GeckoResult<String>? {
+                loadInProgress = false
+                loadFailed = true
                 restoreInsecureSetting()
                 val errorKey = when (error.code) {
                     WebRequestError.ERROR_OFFLINE -> "OFFLINE"
@@ -740,7 +777,12 @@ class GeckoPlatformView(
 
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(s: GeckoSession, url: String) {
+                if (!isDisplayableLocation(url)) return
                 currentPageUrl = url
+                requestedUrl = url
+                loadInProgress = true
+                loadFailed = false
+                committedOk = false
                 pageScrollY = 0
                 lastCompositorScrollY = 0f
                 scrollDragAccumPx = 0f
@@ -749,6 +791,11 @@ class GeckoPlatformView(
             }
 
             override fun onPageStop(s: GeckoSession, success: Boolean) {
+                loadInProgress = false
+                if (success) {
+                    loadFailed = false
+                    committedOk = true
+                }
                 finishPullToRefresh()
                 restoreInsecureSetting()
                 invokeFlutter("onPageStop", mapOf("success" to success))
@@ -873,9 +920,16 @@ class GeckoPlatformView(
 
     private fun recoverSession() {
         if (!ensureSessionOpen()) return
-        val url = currentPageUrl
+        val url = requestedUrl.ifEmpty { currentPageUrl }
         android.util.Log.i("NavPerf", "Recovering session at $url")
-        if (url.isNotEmpty()) session.loadUri(url) else session.reload()
+        if (url.isNotEmpty()) {
+            loadFailed = false
+            committedOk = false
+            loadInProgress = true
+            session.loadUri(url)
+        } else {
+            session.reload()
+        }
     }
 
     /**
@@ -1014,6 +1068,10 @@ class GeckoPlatformView(
                 restoreInsecureSetting()
                 isTabActive = true
                 needsSessionRecovery = false
+                if (isDisplayableWebUrl(url) || url == "about:blank") requestedUrl = url
+                loadFailed = false
+                committedOk = false
+                loadInProgress = true
                 if (!ensureSessionOpen()) {
                     result.error("SESSION_CLOSED", "Unable to reopen GeckoSession", null)
                     return
@@ -1042,6 +1100,10 @@ class GeckoPlatformView(
                 }
                 if (url.isNotEmpty()) {
                     currentPageUrl = url
+                    if (isDisplayableWebUrl(url)) requestedUrl = url
+                    loadFailed = false
+                    committedOk = false
+                    loadInProgress = true
                     session.loadUri(url)
                 } else {
                     session.reload()
@@ -1056,8 +1118,16 @@ class GeckoPlatformView(
                 if (session.isOpen) session.goForward() else { needsSessionRecovery = false; recoverSession() }
                 result.success(true)
             }
-            "reload" -> {
-                reloadCurrentPage()
+            "reload", "retry" -> {
+                retryNavigation()
+                result.success(true)
+            }
+            "stop" -> {
+                val wasLoading = loadInProgress
+                if (session.isOpen) session.stop()
+                loadInProgress = false
+                finishPullToRefresh()
+                if (wasLoading) invokeFlutter("onPageStop", mapOf("success" to false))
                 result.success(true)
             }
             "exitFullScreen" -> {

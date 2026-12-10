@@ -136,9 +136,10 @@ mixin _BrowserViewMixin on
                                   onReload: () {
                                     if (!_activeTab.isHome) {
                                       setState(() => _activeTab.pageError = null);
-                                      _activeTab.controller.reload();
+                                      unawaited(_activeTab.controller.retry());
                                     }
                                   },
+                                  onStop: _activeTab.isHome ? null : () => unawaited(_activeTab.controller.stop()),
                                   isLoading: isLoading,
                                   selectedEngine: _selectedEngine,
                                   onEngineChanged: (e) => SearchEngineSettingsService.instance.updateSettings((c) => c.copyWith(defaultEngine: e)),

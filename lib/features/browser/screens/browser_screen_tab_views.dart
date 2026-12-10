@@ -102,11 +102,7 @@ mixin _BrowserTabViewsMixin on
             error: tab.pageError!,
             onReload: () {
               setState(() => tab.pageError = null);
-              if (tab.url.isNotEmpty) {
-                unawaited(tab.controller.loadUrl(tab.url));
-              } else {
-                unawaited(tab.controller.reload());
-              }
+              unawaited(tab.controller.retry());
             },
             onGoHome: _loadHome,
             onProceedAnyway: tab.pageError!.isSecurityError
@@ -115,7 +111,9 @@ mixin _BrowserTabViewsMixin on
                     setState(() {
                       tab.pageError = null;
                       if (target.isNotEmpty) {
-                        tab.url = target;
+                        tab
+                          ..url = target
+                          ..requestedUrl = target;
                         if (isActive) _urlController.text = target;
                       }
                     });

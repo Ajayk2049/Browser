@@ -52,14 +52,19 @@ mixin _BrowserMediaMixin on _BrowserCoreMixin, State<BrowserScreen> {
   }
 
   void _onUrlUpdated(String u) {
+    final displayable = UrlHelper.isDisplayableWebUrl(u) || (u == 'about:blank' && _activeTab.requestedUrl == 'about:blank');
+    if (!displayable) return;
     final prevBookmarked = BookmarksService.instance.isBookmarked(_urlController.text);
     final nextBookmarked = BookmarksService.instance.isBookmarked(u);
     final wasYt = YoutubeGrabberService.extractVideoId(_urlController.text) != null;
-    _urlController.text = u;
-    if (!_isPrivateMode && u.isNotEmpty && u != _homeUrl && u != 'about:blank') {
-      _activeTab.url = u;
-      _activeTab.lastAccessedAtMs = DateTime.now().millisecondsSinceEpoch;
-      _schedulePersistTabs();
+    // Never overwrite text the user is currently editing in the address bar.
+    if (!_isAddressBarFocused) _urlController.text = u;
+    if (u.isNotEmpty && u != _homeUrl) {
+      _activeTab
+        ..url = u
+        ..requestedUrl = u
+        ..lastAccessedAtMs = DateTime.now().millisecondsSinceEpoch;
+      if (!_isPrivateMode && u != 'about:blank') _schedulePersistTabs();
     }
     final vid = YoutubeGrabberService.extractVideoId(u);
     if (prevBookmarked != nextBookmarked || wasYt != (vid != null)) {

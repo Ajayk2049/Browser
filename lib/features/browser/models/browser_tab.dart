@@ -1,3 +1,4 @@
+import '../utils/url_helper.dart';
 import '../widgets/gecko_browser_view.dart';
 import 'browser_page_error.dart';
 
@@ -46,11 +47,16 @@ class BrowserTabSession {
     required this.url,
     this.isPrivate = false,
     int? lastAccessedAtMs,
-  }) : lastAccessedAtMs = lastAccessedAtMs ?? DateTime.now().millisecondsSinceEpoch;
+  })  : requestedUrl = UrlHelper.isDisplayableWebUrl(url) ? url : '',
+        lastAccessedAtMs = lastAccessedAtMs ?? DateTime.now().millisecondsSinceEpoch;
 
   final String id;
   final GeckoBrowserController controller;
   final bool isPrivate;
+
+  /// Last user-intended destination. Kept across errors, blank commits and
+  /// external-scheme prompts so retries always target the right page.
+  String requestedUrl;
   String url;
   String title = '';
   int lastAccessedAtMs;
