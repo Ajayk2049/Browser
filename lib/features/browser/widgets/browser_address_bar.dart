@@ -298,6 +298,17 @@ class _BrowserAddressBarState extends State<BrowserAddressBar> {
                           key: _textFieldKey,
                           controller: widget.controller,
                           focusNode: _focusNode,
+                          // The toolbar is an overlay outside the address-bar
+                          // TapRegion. Join the same group so tapping Copy/Cut/
+                          // Share does not trigger onTapOutside (which would
+                          // unfocus the field and collapse the menu before the
+                          // action runs).
+                          contextMenuBuilder: (context, editableTextState) {
+                            return TapRegion(
+                              groupId: _tapRegionGroupId,
+                              child: AdaptiveTextSelectionToolbar.editableText(editableTextState: editableTextState),
+                            );
+                          },
                           keyboardType: TextInputType.url,
                           textInputAction: TextInputAction.search,
                           autocorrect: false,
