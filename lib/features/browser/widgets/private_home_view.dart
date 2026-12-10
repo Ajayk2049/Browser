@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import '../../../theme/tokens/app_colors.dart';
 import '../../../theme/tokens/app_radius.dart';
 import '../../../theme/tokens/app_spacing.dart';
 import '../../../theme/tokens/app_typography.dart';
@@ -16,7 +17,7 @@ class PrivateHomeView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const bg = Color(0xFF0C0E14);
+    const bg = AppColors.homeBackgroundDark;
     const cardBg = Color(0xFF131722);
     const border = Color(0xFF334155);
 

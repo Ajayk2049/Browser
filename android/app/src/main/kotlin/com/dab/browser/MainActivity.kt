@@ -587,11 +587,28 @@ class MainActivity : FlutterActivity() {
         val incomingUrl = extractIncomingIntentUrl(applicationContext, intent)
         if (incomingUrl != null) {
             val ch = downloaderChannel
-            if (ch != null) {
-                ch.invokeMethod("openExternalUrl", incomingUrl)
-            } else {
+            if (ch == null) {
                 pendingExternalUrl = incomingUrl
+                return
             }
+            // Keep the URL pending until a Dart receiver confirms it handled it.
+            // If BrowserScreen is not mounted (for example while onboarding is on
+            // screen), the invoke is not implemented and the URL is consumed when
+            // BrowserScreen mounts and calls consumePendingExternalUrl.
+            pendingExternalUrl = incomingUrl
+            ch.invokeMethod("openExternalUrl", incomingUrl, object : MethodChannel.Result {
+                override fun success(result: Any?) {
+                    pendingExternalUrl = null
+                }
+
+                override fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {
+                    // Leave the URL pending for the next BrowserScreen mount.
+                }
+
+                override fun notImplemented() {
+                    // Leave the URL pending for the next BrowserScreen mount.
+                }
+            })
         }
     }
 

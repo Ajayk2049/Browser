@@ -36,6 +36,8 @@ mixin _BrowserCoreMixin on State<BrowserScreen> {
   String _findQuery = '';
   double? _fullscreenAspect;
   String? _fullscreenOrientation;
+  double? _lastChromeMetricsInset;
+  bool? _lastChromeMetricsKeyboardOpen;
 
   SearchEngine get _selectedEngine => SearchEngineSettingsService.instance.settings.defaultEngine;
   List<BrowserTabSession> get _activeTabs => _isPrivateMode ? _privateTabs : _normalTabs;
@@ -87,6 +89,21 @@ mixin _BrowserCoreMixin on State<BrowserScreen> {
     _loadProgressNotifier.value = _activeTab.isLoading ? _activeTab.progress.clamp(0.05, 1.0) : null;
   }
 
+  /// Push the current system-navigation/keyboard metrics to every live
+  /// GeckoView so its page viewport matches the area between the app's bars.
+  void _syncChromeMetrics() {
+    if (!mounted) return;
+    final mq = MediaQuery.of(context);
+    final inset = mq.padding.bottom;
+    final keyboardOpen = mq.viewInsets.bottom > 0;
+    if (_lastChromeMetricsInset == inset && _lastChromeMetricsKeyboardOpen == keyboardOpen) return;
+    _lastChromeMetricsInset = inset;
+    _lastChromeMetricsKeyboardOpen = keyboardOpen;
+    for (final tab in <BrowserTabSession>[..._normalTabs, ..._privateTabs]) {
+      unawaited(tab.controller.setChromeMetrics(inset, keyboardOpen: keyboardOpen));
+    }
+  }
+
   void _syncData() {
     // Only home content changed; keep live GeckoView widgets cached.
     _tabViewCache.removeWhere((_, cached) => cached.isHome);
@@ -119,6 +136,7 @@ class _CachedTabView {
   final bool hasError;
   final bool keyboardOpen;
   final bool isFullScreen;
+  final double bottomInset;
 
   const _CachedTabView({
     required this.view,
@@ -129,5 +147,6 @@ class _CachedTabView {
     required this.hasError,
     required this.keyboardOpen,
     required this.isFullScreen,
+    required this.bottomInset,
   });
 }

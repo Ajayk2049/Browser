@@ -7,6 +7,11 @@ class AppColors {
   /// To be defined later as per project specifications.
   static const brandSeed = Color(0xFF6750A4);
 
+  /// Start-page canvas colors. Shared by the home views and the browser
+  /// chrome strip so the status/address-bar area blends into the page body.
+  static const homeBackgroundLight = Color(0xFFF8FAFC);
+  static const homeBackgroundDark = Color(0xFF0C0E14);
+
   /// Semantic colors not covered by Material 3.
   static const success = Color(0xFF3F9A5B);
   static const warning = Color(0xFFD9A441);

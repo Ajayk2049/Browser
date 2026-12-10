@@ -13,6 +13,15 @@ final appRouter = GoRouter(
       OnboardingService.instance.hasCompletedOnboarding ? '/' : '/welcome',
   refreshListenable: OnboardingService.instance,
   redirect: (context, state) {
+    // External http(s) intents are browser tab URLs, never app routes. They
+    // are loaded by MainActivity's pendingExternalUrl / openExternalUrl path;
+    // redirecting here keeps a stray deep link from surfacing the raw
+    // GoException "no routes for location" page.
+    final uri = state.uri;
+    if ((uri.scheme == 'http' || uri.scheme == 'https') && uri.host.isNotEmpty) {
+      return '/';
+    }
+
     final hasCompleted = OnboardingService.instance.hasCompletedOnboarding;
     final isOnWelcome = state.matchedLocation == '/welcome';
 

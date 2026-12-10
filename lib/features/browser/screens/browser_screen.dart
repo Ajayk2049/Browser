@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import '../../../theme/tokens/app_colors.dart';
 import '../../settings/services/browser_behavior_settings_service.dart';
 import '../../settings/services/homepage_settings_service.dart';
 import '../../settings/services/search_engine_settings_service.dart';
@@ -142,6 +143,16 @@ class _BrowserScreenState extends State<BrowserScreen>
     _urlFocusNode.dispose();
     _urlController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    // Navigation mode, rotation, IME or immersive changes alter the usable
+    // viewport; resize Gecko's page metrics after the new MediaQuery lands.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _syncChromeMetrics();
+    });
   }
 
   @override

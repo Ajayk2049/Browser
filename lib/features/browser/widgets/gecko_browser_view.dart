@@ -86,6 +86,15 @@ class GeckoBrowserController {
   Future<void> setChromeVisible(bool visible) async {
     await _channel?.invokeMethod('setChromeVisible', {'visible': visible});
   }
+
+  /// Reports the system navigation-bar inset and keyboard state so Gecko can
+  /// size the page viewport between the app's top and bottom chrome.
+  Future<void> setChromeMetrics(double bottomInset, {required bool keyboardOpen}) async {
+    await _channel?.invokeMethod('setChromeMetrics', {
+      'bottomInset': bottomInset,
+      'keyboardOpen': keyboardOpen,
+    });
+  }
 }
 
 /// Native AndroidView embedding official Mozilla GeckoView with Hybrid Composition.
@@ -275,6 +284,7 @@ class _GeckoBrowserViewState extends State<GeckoBrowserView> {
 
     const viewType = 'com.dab/geckoview';
     final colorScheme = Theme.of(context).colorScheme;
+    final mediaQuery = MediaQuery.of(context);
     final creationParams = {
       'initialUrl': widget.initialUrl,
       'fontSizeFactor': AppearanceSettingsService.instance.fontSizeFactor,
@@ -282,6 +292,10 @@ class _GeckoBrowserViewState extends State<GeckoBrowserView> {
       'isActive': widget.isActive,
       'isAppForeground': _readAppForeground(),
       'isDesktopMode': widget.isDesktopMode,
+      // Dynamic-toolbar metrics: the page viewport must exclude the system
+      // navigation bar and shrink to the area above the keyboard when open.
+      'bottomInset': mediaQuery.padding.bottom,
+      'keyboardOpen': mediaQuery.viewInsets.bottom > 0,
       // Native pull-to-refresh styling (the gesture is handled inside the
       // Android view because it owns all touch events on the web page).
       'surfaceColor': colorScheme.surface.toARGB32(),

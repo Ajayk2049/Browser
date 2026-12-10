@@ -57,6 +57,13 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <!-- Dab Browser handles external URLs itself (pendingExternalUrl /
+                 openExternalUrl) and loads them into browser tabs. Opt out of
+                 Flutter's default deep-link routing so an http(s) intent never
+                 becomes a GoRouter location (which showed a GoException page). -->
+            <meta-data
+              android:name="flutter_deeplinking_enabled"
+              android:value="false" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

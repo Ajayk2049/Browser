@@ -8,7 +8,7 @@ mixin _BrowserTabViewsMixin on
     _BrowserMediaMixin,
     _BrowserNavigationMixin,
     State<BrowserScreen> {
-  Widget _cachedTabView(BrowserTabSession tab, {bool keyboardOpen = false}) {
+  Widget _cachedTabView(BrowserTabSession tab, {bool keyboardOpen = false, double bottomInset = 0}) {
     final isActive = tab.id == _activeTabId;
     final isHome = tab.isHome;
     final hasError = tab.pageError != null;
@@ -19,11 +19,14 @@ mixin _BrowserTabViewsMixin on
         cached.isHome == isHome &&
         cached.isDesktopMode == tab.isDesktopMode &&
         cached.hasError == hasError &&
-        (!isHome || (cached.keyboardOpen == keyboardOpen && cached.isFullScreen == _isFullScreen))) {
+        (!isHome ||
+            (cached.keyboardOpen == keyboardOpen &&
+                cached.isFullScreen == _isFullScreen &&
+                cached.bottomInset == bottomInset))) {
       return cached.view;
     }
 
-    final view = _buildTabView(tab, keyboardOpen: keyboardOpen);
+    final view = _buildTabView(tab, keyboardOpen: keyboardOpen, bottomInset: bottomInset);
     _tabViewCache[tab.id] = _CachedTabView(
       view: view,
       isActive: isActive,
@@ -33,11 +36,12 @@ mixin _BrowserTabViewsMixin on
       hasError: hasError,
       keyboardOpen: keyboardOpen,
       isFullScreen: _isFullScreen,
+      bottomInset: bottomInset,
     );
     return view;
   }
 
-  Widget _buildTabView(BrowserTabSession tab, {bool keyboardOpen = false}) {
+  Widget _buildTabView(BrowserTabSession tab, {bool keyboardOpen = false, double bottomInset = 0}) {
     if (tab.isHome) {
       final home = tab.isPrivate
           ? PrivateHomeView(onOpenUrl: _handleSubmit)
@@ -52,7 +56,10 @@ mixin _BrowserTabViewsMixin on
       if (_isFullScreen) return KeyedSubtree(key: ValueKey(tab.id), child: home);
       return Padding(
         key: ValueKey(tab.id),
-        padding: EdgeInsets.only(top: _topBarHeight, bottom: keyboardOpen ? 0.0 : _bottomBarHeight),
+        padding: EdgeInsets.only(
+          top: _topBarHeight,
+          bottom: keyboardOpen ? 0.0 : _bottomBarHeight + bottomInset,
+        ),
         child: home,
       );
     }

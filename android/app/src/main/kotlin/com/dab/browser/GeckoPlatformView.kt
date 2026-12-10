@@ -113,6 +113,12 @@ class GeckoPlatformView(
     private val scrollHideThresholdPx: Float = 48f * context.resources.displayMetrics.density
     private val scrollShowThresholdPx: Float = 32f * context.resources.displayMetrics.density
     private val topBarOffsetPx: Float = 60f * context.resources.displayMetrics.density
+    /** Height of the app's bottom browser bar in px (matches Flutter's 65dp). */
+    private val bottomBarHeightPx: Int = (65f * context.resources.displayMetrics.density + 0.5f).toInt()
+    /** Current system navigation-bar inset reported by Flutter. */
+    private var bottomInsetPx: Int = 0
+    private var keyboardOpen: Boolean = false
+    private var lastDynamicToolbarMaxHeight: Int = -1
     private val refreshTimeout = Runnable { pullToRefresh.isRefreshing = false }
     private val isPrivateMode: Boolean = creationParams?.get("isPrivate") as? Boolean ?: false
     private val session = GeckoSession(
@@ -146,6 +152,10 @@ class GeckoPlatformView(
     init {
         channel.setMethodCallHandler(this)
         setupPullToRefresh(creationParams)
+        val initialInsetDp = (creationParams?.get("bottomInset") as? Number)?.toFloat() ?: 0f
+        bottomInsetPx = (initialInsetDp * context.resources.displayMetrics.density + 0.5f).toInt()
+        keyboardOpen = creationParams?.get("keyboardOpen") as? Boolean ?: false
+        applyDynamicToolbarMetrics()
         geckoView.autofillEnabled = true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             geckoView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
@@ -347,12 +357,52 @@ class GeckoPlatformView(
         }
     }
 
+    private fun bottomChromeHeightPx(): Int =
+        if (keyboardOpen) 0 else bottomBarHeightPx + bottomInsetPx
+
+    /**
+     * Tell Gecko how much of the surface the app chrome occupies so the page's
+     * layout viewport (and 100dvh/svh) fits between the address bar and the
+     * bottom bar instead of the whole screen.
+     */
+    private fun applyDynamicToolbarMetrics() {
+        val maxHeight = if (isContentFullScreen) 0 else topBarOffsetPx.toInt() + bottomChromeHeightPx()
+        if (maxHeight != lastDynamicToolbarMaxHeight) {
+            lastDynamicToolbarMaxHeight = maxHeight
+            // This API resets the fixed-bottom offset internally; reapply below.
+            geckoView.setDynamicToolbarMaxHeight(maxHeight)
+        }
+        applyVerticalClipping()
+    }
+
+    /**
+     * Lift bottom-fixed page content above the bottom bar while the chrome is
+     * visible and let it descend back to the screen edge as the bar slides out
+     * (the same model Firefox uses for its dynamic toolbars).
+     */
+    private fun applyVerticalClipping() {
+        if (isContentFullScreen || lastDynamicToolbarMaxHeight <= 0) {
+            geckoView.setVerticalClipping(0)
+            return
+        }
+        val progress = if (topBarOffsetPx <= 0f) {
+            1f
+        } else {
+            (pullToRefresh.translationY / topBarOffsetPx).coerceIn(0f, 1f)
+        }
+        // While hidden, let fixed content descend by the height of the chrome
+        // that slid away, but keep the system navigation inset reserved.
+        val hideable = topBarOffsetPx.toInt() + (if (keyboardOpen) 0 else bottomBarHeightPx)
+        geckoView.setVerticalClipping(-((hideable * (1f - progress)).toInt()))
+    }
+
     private fun updateChromeTranslation(visible: Boolean, animate: Boolean = true) {
         val targetY = if (isContentFullScreen || BrowserMediaCoordinator.isInPipMode || !visible) 0f else topBarOffsetPx
         if (!animate &&
             lastChromeTranslationY == targetY &&
             kotlin.math.abs(pullToRefresh.translationY - targetY) < 0.5f
         ) {
+            applyVerticalClipping()
             return
         }
         lastChromeTranslationY = targetY
@@ -362,10 +412,15 @@ class GeckoPlatformView(
                 .translationY(targetY)
                 .setDuration(200L)
                 .setInterpolator(android.view.animation.DecelerateInterpolator())
-                .withEndAction { geckoView.requestLayout() }
+                .setUpdateListener { applyVerticalClipping() }
+                .withEndAction {
+                    applyVerticalClipping()
+                    geckoView.requestLayout()
+                }
                 .start()
         } else {
             pullToRefresh.translationY = targetY
+            applyVerticalClipping()
             geckoView.requestLayout()
         }
     }
@@ -716,6 +771,9 @@ class GeckoPlatformView(
                 BrowserMediaCoordinator.setFullscreen(s, fullScreen)
                 if (fullScreen) finishPullToRefresh()
                 updateChromeTranslation(isChromeVisible, animate = false)
+                // Fullscreen pages must use the whole surface, not the area
+                // reserved for the app chrome.
+                applyDynamicToolbarMetrics()
                 invokeFlutter("onFullScreen", mapOf("fullScreen" to fullScreen))
             }
 
@@ -929,6 +987,7 @@ class GeckoPlatformView(
             }
             if (isContentFullScreen) {
                 isContentFullScreen = false
+                applyDynamicToolbarMetrics()
                 session.exitFullScreen()
             }
             session.setActive(false)
@@ -1005,12 +1064,20 @@ class GeckoPlatformView(
                 isContentFullScreen = false
                 finishPullToRefresh()
                 updateChromeTranslation(isChromeVisible, animate = false)
+                applyDynamicToolbarMetrics()
                 if (session.isOpen) session.exitFullScreen()
                 result.success(true)
             }
             "setChromeVisible" -> {
                 val visible = call.argument<Boolean>("visible") ?: true
                 setChromeVisible(visible, notifyFlutter = false)
+                result.success(true)
+            }
+            "setChromeMetrics" -> {
+                val insetDp = (call.argument<Number>("bottomInset")?.toFloat() ?: 0f)
+                bottomInsetPx = (insetDp * geckoContext.resources.displayMetrics.density + 0.5f).toInt()
+                keyboardOpen = call.argument<Boolean>("keyboardOpen") ?: false
+                applyDynamicToolbarMetrics()
                 result.success(true)
             }
             "setFontSizeFactor" -> {

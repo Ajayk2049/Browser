@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import '../../../theme/tokens/app_colors.dart';
 import '../../../theme/tokens/app_radius.dart';
 import '../../../theme/tokens/app_spacing.dart';
 import '../../../theme/tokens/app_typography.dart';
@@ -33,7 +34,7 @@ class BrowserHomeView extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final bgColor = isDark ? const Color(0xFF0C0E14) : const Color(0xFFF8FAFC);
+    final bgColor = isDark ? AppColors.homeBackgroundDark : AppColors.homeBackgroundLight;
     final cardBg = isDark ? const Color(0xFF131722) : colorScheme.surfaceContainerLowest;
     final borderColor = isDark ? const Color(0xFF1E293B) : colorScheme.outlineVariant.withValues(alpha: 0.4);
 

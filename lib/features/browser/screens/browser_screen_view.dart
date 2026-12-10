@@ -10,7 +10,8 @@ mixin _BrowserViewMixin on
     _BrowserTabViewsMixin,
     State<BrowserScreen> {
   Widget _menuOverlay() {
-    final key = '${_activeTab.canGoForward}|$_isAppFullScreen|${_activeTab.isHome}|${_activeTab.isDesktopMode}';
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final key = '${_activeTab.canGoForward}|$_isAppFullScreen|${_activeTab.isHome}|${_activeTab.isDesktopMode}|$bottomInset';
     if (_menuOverlayWidget == null || _menuOverlayKey != key) {
       _menuOverlayKey = key;
       _menuOverlayWidget = BrowserMenuOverlay(
@@ -18,7 +19,7 @@ mixin _BrowserViewMixin on
         isAppFullScreen: _isAppFullScreen,
         isHome: _activeTab.isHome,
         isDesktopMode: _activeTab.isDesktopMode,
-        bottom: _bottomBarHeight + 8.0,
+        bottom: _bottomBarHeight + bottomInset + 8.0,
         onDismiss: _closeMenu,
         onSelected: (action) {
           _closeMenu();
@@ -42,7 +43,13 @@ mixin _BrowserViewMixin on
     final canHandleBack = _isMenuOpen || _isFullScreen || _isAppFullScreen || _activeTab.canGoBack || !_activeTab.isHome;
     final isCurrentBookmarked = BookmarksService.instance.isBookmarked(_activeTab.url);
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final barBgColor = _isPrivateMode ? const Color(0xFF0C0E14) : colorScheme.surface;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final homeCanvas = isDark ? AppColors.homeBackgroundDark : AppColors.homeBackgroundLight;
+    // The start page and the error page paint [homeCanvas] themselves, so the
+    // status/address-bar strip must use the same color to avoid a visible seam.
+    final usesCanvasBody = _activeTab.isHome || _activeTab.pageError != null;
+    final barBgColor = _isPrivateMode ? AppColors.homeBackgroundDark : (usesCanvasBody ? homeCanvas : colorScheme.surface);
     final hideChrome = _isFullScreen;
 
     final screen = PopScope(
@@ -67,7 +74,10 @@ mixin _BrowserViewMixin on
         backgroundColor: hideChrome ? Colors.black : barBgColor,
         body: SafeArea(
           top: !hideChrome,
-          bottom: !hideChrome,
+          // The bottom bar owns the navigation-bar inset itself so its color
+          // can extend to the physical screen edge (the inner SafeArea inside
+          // BrowserBottomBar pads the touch targets).
+          bottom: false,
           left: !hideChrome,
           right: !hideChrome,
           child: Stack(
@@ -75,7 +85,7 @@ mixin _BrowserViewMixin on
               Positioned.fill(
                 child: IndexedStack(
                   index: activeIndex,
-                  children: [for (final tab in allTabs) _cachedTabView(tab, keyboardOpen: keyboardOpen)],
+                  children: [for (final tab in allTabs) _cachedTabView(tab, keyboardOpen: keyboardOpen, bottomInset: bottomInset)],
                 ),
               ),
               if (!hideChrome && !_activeTab.isHome)
@@ -85,6 +95,7 @@ mixin _BrowserViewMixin on
                   forceVisible: YoutubeGrabberService.extractVideoId(_activeTab.url) != null,
                   chromeAnimation: keyboardOpen ? null : _chromeAnimation,
                   bottomBarHeight: _bottomBarHeight,
+                  bottomInset: bottomInset,
                   refreshListenable: _mediaVersionNotifier,
                   countBuilder: () => _detectedMedia.length,
                   forceVisibleBuilder: () => YoutubeGrabberService.extractVideoId(_activeTab.url) != null,
@@ -165,8 +176,10 @@ mixin _BrowserViewMixin on
                       animation: _chromeAnimation,
                       builder: (context, child) {
                         final t = _shouldPinChrome ? 1.0 : _chromeAnimation.value;
+                        // Include the system inset so the bar slides fully past
+                        // the physical bottom edge instead of leaving a strip.
                         return Transform.translate(
-                          offset: Offset(0, _bottomBarHeight * (1.0 - t)),
+                          offset: Offset(0, (_bottomBarHeight + bottomInset) * (1.0 - t)),
                           child: child,
                         );
                       },
@@ -191,7 +204,7 @@ mixin _BrowserViewMixin on
                 ),
               if (!hideChrome && _isFindInPageVisible)
                 Positioned(
-                  bottom: keyboardOpen ? 0.0 : _bottomBarHeight,
+                  bottom: keyboardOpen ? 0.0 : _bottomBarHeight + bottomInset,
                   left: 0,
                   right: 0,
                   child: FindInPageBar(
@@ -227,11 +240,26 @@ mixin _BrowserViewMixin on
         ),
       ),
     );
-    if (PlatformViewRendering.useHcpp) return screen;
+    // Keep the status/navigation icons legible now that the bars paint down to
+    // the physical screen edges (private mode is dark even in a light theme).
+    final darkSystemBars = isDark || _isPrivateMode;
+    final systemBars = AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: darkSystemBars ? Brightness.light : Brightness.dark,
+        statusBarBrightness: darkSystemBars ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: darkSystemBars ? const Color(0xFF131620) : colorScheme.surfaceContainerLowest,
+        systemNavigationBarIconBrightness: darkSystemBars ? Brightness.light : Brightness.dark,
+        systemNavigationBarDividerColor: Colors.transparent,
+        systemNavigationBarContrastEnforced: false,
+      ),
+      child: screen,
+    );
+    if (PlatformViewRendering.useHcpp) return systemBars;
     // No ripple/highlight animations over GeckoView on classic HC.
     return Theme(
       data: Theme.of(context).copyWith(splashFactory: NoSplash.splashFactory),
-      child: screen,
+      child: systemBars,
     );
   }
 }

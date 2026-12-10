@@ -10,6 +10,10 @@ class FloatingMediaGrabberButton extends StatelessWidget {
   final bool forceVisible;
   final Animation<double>? chromeAnimation;
   final double bottomBarHeight;
+
+  /// System navigation-bar inset, so the pill rests above the gesture area
+  /// instead of under the system buttons when the chrome is hidden.
+  final double bottomInset;
   final VoidCallback onTap;
   final Listenable? refreshListenable;
   final int Function()? countBuilder;
@@ -23,6 +27,7 @@ class FloatingMediaGrabberButton extends StatelessWidget {
     this.forceVisible = false,
     this.chromeAnimation,
     this.bottomBarHeight = 65.0,
+    this.bottomInset = 0.0,
     this.refreshListenable,
     this.countBuilder,
     this.forceVisibleBuilder,
@@ -33,7 +38,7 @@ class FloatingMediaGrabberButton extends StatelessWidget {
     if (refreshListenable != null) {
       return Positioned(
         right: 16,
-        bottom: 16,
+        bottom: 16 + bottomInset,
         child: ListenableBuilder(
           listenable: refreshListenable!,
           builder: (context, _) => _buildAnimatedContent(
@@ -50,7 +55,7 @@ class FloatingMediaGrabberButton extends StatelessWidget {
       activeForceVisible: forceVisible,
     );
     if (content is SizedBox) return content;
-    return Positioned(right: 16, bottom: 16, child: content);
+    return Positioned(right: 16, bottom: 16 + bottomInset, child: content);
   }
 
   Widget _buildAnimatedContent(
