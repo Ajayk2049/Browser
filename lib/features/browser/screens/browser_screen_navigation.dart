@@ -153,10 +153,10 @@ mixin _BrowserNavigationMixin
   }
 
   Future<void> _openSettings() async {
-    if (ResponsiveLayout.isTablet(context)) {
-      _openInternalTab('dab://settings');
-      return;
-    }
+    // Settings is always a standalone screen, on phones and tablets alike.
+    // Keeping it as a browser tab on tablets left the tab strip/address bar
+    // (and the previous page's GeckoView) composited around the settings
+    // panes, which bleed through after rotation.
     final u = await _pushPausedRoute<String>('/settings');
     if (u != null && u.isNotEmpty) _handleSubmit(u);
   }

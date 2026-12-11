@@ -20,6 +20,7 @@ mixin _BrowserChromeMixin on _BrowserCoreMixin, State<BrowserScreen> {
 
   bool get _shouldPinChrome =>
       _activeTab.isHome ||
+      _activeTab.isInternalPage ||
       _activeTab.pageError != null ||
       _isFindInPageVisible ||
       _isFullScreen ||

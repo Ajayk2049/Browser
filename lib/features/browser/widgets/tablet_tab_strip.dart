@@ -222,11 +222,15 @@ class _TabPill extends StatelessWidget {
           onTap: onTap,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(AppRadius.m3Sm)),
           child: Padding(
-            padding: const EdgeInsets.only(left: AppSpacing.x3, right: AppSpacing.x1),
+            padding: EdgeInsets.only(
+              left: showClose ? AppSpacing.x2 : 6,
+              right: showClose ? 2 : 6,
+            ),
             child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 _buildLeadingIcon(fg),
-                const SizedBox(width: AppSpacing.x2),
+                const SizedBox(width: 4),
                 Expanded(
                   child: Text(
                     tab.displayTitle,

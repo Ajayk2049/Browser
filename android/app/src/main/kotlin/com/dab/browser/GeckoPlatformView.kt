@@ -170,6 +170,8 @@ class GeckoPlatformView(
         session.open(runtime!!)
         if (isTabActive) {
             attachSessionIfNeeded()
+        } else {
+            setContentVisible(false)
         }
         ExtensionManager.attachSession(session)
         val effectiveActive = isTabActive && isAppForeground
@@ -202,7 +204,39 @@ class GeckoPlatformView(
         }
     }
 
+    /**
+     * Shows or hides this tab's whole platform-view container.
+     *
+     * A GeckoView owns a SurfaceView; releaseSession() alone leaves its last
+     * composited frame in the Android view hierarchy. SurfaceFlinger can then
+     * composite that stale surface above Flutter-only screens (Settings,
+     * Downloads, ...) after a tab switch or a rotation, making the previous web
+     * page bleed over them. Hiding the container removes the surface from the
+     * composite while the tab is in the background.
+     */
+    private fun setContentVisible(visible: Boolean) {
+        val target = if (visible) View.VISIBLE else View.GONE
+        if (rootContainer.visibility != target) rootContainer.visibility = target
+        if (geckoView.visibility != target) geckoView.visibility = target
+        // SurfaceView broadcasts visibility through the Android view hierarchy,
+        // but GeckoView's surface keeps its last layer visible on some devices
+        // when only an ancestor turns GONE. Toggle the SurfaceView itself too.
+        val surface = findSurfaceView(geckoView)
+        if (surface != null && surface.visibility != target) {
+            surface.visibility = target
+        }
+        android.util.Log.d(
+            "NavPerf",
+            "setContentVisible visible=$visible root=${rootContainer.visibility} " +
+                "gecko=${geckoView.visibility} surface=${surface?.visibility}",
+        )
+    }
+
     private fun attachSessionIfNeeded() {
+        // This is only called for the selected tab (or right after a forced
+        // load), so make sure a view hidden by a previous background state is
+        // visible again before the session is attached.
+        setContentVisible(true)
         if (geckoView.session !== session) {
             geckoView.setSession(session)
         }
@@ -943,6 +977,7 @@ class GeckoPlatformView(
         applyMediaPreferences()
         android.util.Log.d("NavPerf", "applyActiveState tabActive=$isTabActive appForeground=$isAppForeground effective=$effectiveActive")
         if (effectiveActive) {
+            setContentVisible(true)
             if (needsSessionRecovery) {
                 needsSessionRecovery = false
                 recoverSession()
@@ -977,8 +1012,13 @@ class GeckoPlatformView(
             }
             // Only detach the session when the tab itself is not visible. On app
             // backgrounding the view must stay attached so resume can repaint it.
-            if (!isTabActive && session.isOpen && geckoView.session === session) {
-                geckoView.releaseSession()
+            if (!isTabActive) {
+                // Hide before releasing so the last frame is never left on
+                // screen as a standalone surface.
+                setContentVisible(false)
+                if (session.isOpen && geckoView.session === session) {
+                    geckoView.releaseSession()
+                }
             }
         }
     }

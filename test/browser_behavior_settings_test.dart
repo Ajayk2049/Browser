@@ -66,6 +66,14 @@ void main() {
     });
 
     testWidgets('SettingsScreen navigates to full App links and Media & playback sub-pages', (tester) async {
+      // Keep this test on the phone single-pane navigation path. The default
+      // 800x600 test view counts as a tablet and would open a detail pane
+      // instead of pushing a route.
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
       final router = GoRouter(
         initialLocation: '/settings',
         routes: [

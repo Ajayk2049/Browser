@@ -14,12 +14,10 @@ class ResponsiveLayout {
   static bool isTablet(BuildContext context) =>
       MediaQuery.sizeOf(context).shortestSide >= tabletShortestSide;
 
-  /// True on tablets in horizontal (landscape) orientation — enables 2-pane layouts.
-  static bool isTabletLandscape(BuildContext context) =>
-      isTablet(context) &&
-      MediaQuery.orientationOf(context) == Orientation.landscape;
+  /// True on tablets (both vertical and horizontal) — enables 2-pane layouts.
+  static bool isTabletLandscape(BuildContext context) => isTablet(context);
 
-  /// True on tablets in vertical (portrait) orientation — keeps phone-like 1-pane content.
+  /// True on tablets in vertical (portrait) orientation.
   static bool isTabletPortrait(BuildContext context) =>
       isTablet(context) &&
       MediaQuery.orientationOf(context) == Orientation.portrait;

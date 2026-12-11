@@ -47,8 +47,12 @@ void main() {
 
   testWidgets('settings screen lists placeholder entries without overflow',
       (tester) async {
-    await tester.binding.setSurfaceSize(const Size(360, 640));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    // setSurfaceSize alone leaves MediaQuery at its default 800x600 tablet
+    // size, which would put Settings into two-pane mode on a 360dp surface.
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(
       MaterialApp(

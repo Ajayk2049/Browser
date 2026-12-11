@@ -72,15 +72,26 @@ class _SettingsDetailPaneState extends State<SettingsDetailPane> {
     }
   }
 
+  Route<void> _buildPageRoute(RouteSettings settings) {
+    return MaterialPageRoute<void>(
+      settings: settings,
+      builder: (_) => _buildRoute(settings.name),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Navigator(
       key: _navKey,
       initialRoute: widget.route,
-      onGenerateRoute: (settings) => MaterialPageRoute<void>(
-        settings: settings,
-        builder: (_) => _buildRoute(settings.name),
-      ),
+      // Navigator expands a leading-slash route ('/settings/theme') into
+      // '/', '/settings' and '/settings/theme' by default, stacking duplicate
+      // detail screens and exposing a bogus back arrow. The detail pane only
+      // ever needs one initial page.
+      onGenerateInitialRoutes: (_, initialRoute) => [
+        _buildPageRoute(RouteSettings(name: initialRoute)),
+      ],
+      onGenerateRoute: _buildPageRoute,
     );
   }
 }
