@@ -238,6 +238,11 @@ class MainActivity : FlutterActivity() {
                         }
                     } else result.success(null)
                 }
+                "getTorrentFileProgress" -> {
+                    val taskId = call.argument<String>("taskId") ?: ""
+                    val list = downloadService?.getTorrentFileProgress(taskId) ?: emptyList()
+                    result.success(list)
+                }
                 "getDiskSpace" -> {
                     val path = call.argument<String>("path") ?: getExternalFilesDir(null)?.path ?: filesDir.path
                     try {

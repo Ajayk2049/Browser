@@ -123,22 +123,50 @@ mixin _BrowserNavigationMixin
     return res;
   }
 
+  void _openInternalTab(String internalUrl) {
+    final existing = _activeTabs.where((t) => t.url == internalUrl).firstOrNull;
+    if (existing != null) {
+      _selectTab(existing.id);
+      return;
+    }
+    _newTab();
+    setState(() => _activeTab.url = internalUrl);
+  }
+
   Future<void> _openBookmarks() async {
+    if (ResponsiveLayout.isTablet(context)) {
+      _openInternalTab('dab://bookmarks');
+      return;
+    }
     final u = await _pushPausedRoute<String>('/bookmarks');
     if (u != null && u.isNotEmpty) _handleSubmit(u);
   }
 
   Future<void> _openHistory() async {
+    if (ResponsiveLayout.isTablet(context)) {
+      _openInternalTab('dab://history');
+      return;
+    }
     final u = await _pushPausedRoute<String>('/history');
     if (u != null && u.isNotEmpty) _handleSubmit(u);
   }
 
   Future<void> _openSettings() async {
+    if (ResponsiveLayout.isTablet(context)) {
+      _openInternalTab('dab://settings');
+      return;
+    }
     final u = await _pushPausedRoute<String>('/settings');
     if (u != null && u.isNotEmpty) _handleSubmit(u);
   }
 
-  Future<void> _openDownloads() async => _pushPausedRoute<void>('/downloads');
+  Future<void> _openDownloads() async {
+    if (ResponsiveLayout.isTablet(context)) {
+      _openInternalTab('dab://downloads');
+      return;
+    }
+    await _pushPausedRoute<void>('/downloads');
+  }
 
   void _toggleDesktopMode() {
     if (_activeTab.isHome) return;

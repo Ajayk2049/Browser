@@ -11,12 +11,14 @@ mixin _BrowserTabViewsMixin on
   Widget _cachedTabView(BrowserTabSession tab, {bool keyboardOpen = false, double bottomInset = 0}) {
     final isActive = tab.id == _activeTabId;
     final isHome = tab.isHome;
+    final isInternal = tab.isInternalPage;
     final hasError = tab.pageError != null;
     final cached = _tabViewCache[tab.id];
     if (cached != null &&
         cached.isActive == isActive &&
         cached.isLoaded == tab.isLoaded &&
         cached.isHome == isHome &&
+        !isInternal &&
         cached.isDesktopMode == tab.isDesktopMode &&
         cached.hasError == hasError &&
         (!isHome ||
@@ -42,6 +44,32 @@ mixin _BrowserTabViewsMixin on
   }
 
   Widget _buildTabView(BrowserTabSession tab, {bool keyboardOpen = false, double bottomInset = 0}) {
+    if (tab.isInternalPage) {
+      final isTablet = ResponsiveLayout.isTablet(context);
+      final topPad = _topBarHeight + (isTablet ? TabletTabStrip.height : 0.0);
+      Widget page;
+      switch (tab.url) {
+        case 'dab://settings':
+          page = const SettingsScreen(embedded: true);
+          break;
+        case 'dab://downloads':
+          page = const DownloadsScreen(embedded: true);
+          break;
+        case 'dab://bookmarks':
+          page = const BookmarksScreen();
+          break;
+        case 'dab://history':
+          page = const HistoryScreen();
+          break;
+        default:
+          page = const SizedBox.shrink();
+      }
+      return Padding(
+        key: ValueKey('${tab.id}_${tab.url}'),
+        padding: EdgeInsets.only(top: topPad),
+        child: page,
+      );
+    }
     if (tab.isHome) {
       final home = tab.isPrivate
           ? PrivateHomeView(onOpenUrl: _handleSubmit)

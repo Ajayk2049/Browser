@@ -282,6 +282,10 @@ class DownloadService : Service() {
     }
 
     @Synchronized
+    fun getTorrentFileProgress(taskId: String): List<Map<String, Any>> {
+        return activeTorrentEngines[taskId]?.getFileProgressSnapshot() ?: emptyList()
+    }
+
     fun pauseDownload(taskId: String) {
         if (activeDirectStreamTasks.contains(taskId) || pausedDirectStreamTasks.contains(taskId)) {
             pausedDirectStreamTasks.add(taskId)

@@ -21,6 +21,9 @@ class BrowserTabInfo {
 
   /// Page title, falling back to the host so a tab is never a blank row.
   String get displayTitle {
+    final internalTitle = internalPageTitle(url);
+    if (internalTitle != null) return internalTitle;
+
     final trimmed = title.trim();
     if (trimmed.isNotEmpty) return trimmed;
 
@@ -37,6 +40,21 @@ class BrowserTabInfo {
   String get displayUrl => (url.isEmpty || url == 'Welcome to Dab Browser' || url == 'dab.app/home')
       ? 'Welcome to Dab Browser'
       : url;
+
+  static String? internalPageTitle(String url) {
+    switch (url) {
+      case 'dab://settings':
+        return 'Settings';
+      case 'dab://downloads':
+        return 'Downloads';
+      case 'dab://bookmarks':
+        return 'Bookmarks';
+      case 'dab://history':
+        return 'History';
+      default:
+        return null;
+    }
+  }
 }
 
 /// Live mutable tab state maintained by the browser screen.
@@ -72,9 +90,14 @@ class BrowserTabSession {
 
   bool get isHome => url == 'Welcome to Dab Browser' || url == 'dab.app/home' || url.isEmpty;
 
+  bool get isInternalPage => url.startsWith('dab://');
+
   BrowserTabInfo info({required bool isActive}) {
     String computedTitle;
-    if (isHome) {
+    final internalTitle = BrowserTabInfo.internalPageTitle(url);
+    if (internalTitle != null) {
+      computedTitle = internalTitle;
+    } else if (isHome) {
       computedTitle = 'Explore & Discover';
     } else if (title.trim().isNotEmpty && title.trim().toLowerCase() != 'home') {
       computedTitle = title.trim();

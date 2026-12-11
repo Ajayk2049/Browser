@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../../../shared/utils/responsive_layout.dart';
 import '../../../theme/tokens/app_spacing.dart';
 import '../models/download_task.dart';
 import '../services/download_preferences_service.dart';
@@ -22,7 +23,9 @@ import 'torrent_details_screen.dart';
 /// Revamped B&W 1DM+ download manager displaying real user downloads grouped by date.
 /// Complies with rules.md §13, §25.1, §25.2, §25.7, and §29.2 (< 300 lines).
 class DownloadsScreen extends StatefulWidget {
-  const DownloadsScreen({super.key});
+  final bool embedded;
+
+  const DownloadsScreen({super.key, this.embedded = false});
 
   @override
   State<DownloadsScreen> createState() => _DownloadsScreenState();
@@ -37,6 +40,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   bool _isLoading = true;
   bool _isSpeedDialOpen = false;
   DownloadFilter _selectedFilter = DownloadFilter.all;
+  String? _selectedTaskId;
 
   bool get _isSelectionMode => _selectedIds.isNotEmpty;
 
@@ -173,7 +177,9 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       },
       child: Scaffold(
         backgroundColor: bgColor,
-        appBar: buildDownloadsAppBar(
+        appBar: widget.embedded && !_isSelectionMode
+            ? null
+            : buildDownloadsAppBar(
           bgColor: bgColor,
           fgColor: fgColor,
           isDark: isDark,
@@ -191,9 +197,51 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
           onBulkDeletePressed: _confirmBulkDelete,
           onMenuSelected: _onMenuSelected,
         ),
-      body: Stack(
-        children: [
-          CustomScrollView(
+      body: ResponsiveLayout.isTabletLandscape(context)
+          ? Row(
+              children: [
+                SizedBox(
+                  width: ResponsiveLayout.downloadsLeftPaneWidth,
+                  child: _buildListStack(context, isDark, entries, queuePositions),
+                ),
+                const VerticalDivider(width: 1),
+                Expanded(child: _buildDetailsPane()),
+              ],
+            )
+          : _buildListStack(context, isDark, entries, queuePositions),
+      ),
+    );
+  }
+
+  Widget _buildDetailsPane() {
+    final task = _selectedTaskId != null ? _tasks[_selectedTaskId] : null;
+    if (task == null) {
+      return Center(
+        child: Text(
+          'Select a download to view details',
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+        ),
+      );
+    }
+    return KeyedSubtree(
+      key: ValueKey(task.id),
+      child: task.isTorrent
+          ? TorrentDetailsScreen(initialTask: task)
+          : DirectDownloadDetailsScreen(initialTask: task),
+    );
+  }
+
+  Widget _buildListStack(
+    BuildContext context,
+    bool isDark,
+    List<DownloadListEntry> entries,
+    Map<String, int> queuePositions,
+  ) {
+    return Stack(
+      children: [
+        CustomScrollView(
             slivers: [
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(AppSpacing.x4, AppSpacing.x3, AppSpacing.x4, 0),
@@ -252,9 +300,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
               ),
             ),
         ],
-      ),
-    ),
-    );
+      );
   }
 
   Widget _buildEntryRow(DownloadListEntry entry, bool isFirst, bool isDark, Map<String, int> queuePositions) {
@@ -277,6 +323,10 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
         onTap: () async {
           if (_isSelectionMode) {
             _toggleSelected(task.id);
+            return;
+          }
+          if (ResponsiveLayout.isTabletLandscape(context)) {
+            setState(() => _selectedTaskId = task.id);
             return;
           }
           final deleted = await Navigator.of(context).push<bool>(MaterialPageRoute(

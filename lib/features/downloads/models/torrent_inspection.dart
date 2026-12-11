@@ -4,13 +4,20 @@ class TorrentFileEntry {
   final String name;
   final String path;
   final int sizeBytes;
+  final int downloadedBytes;
+  final bool isSelected;
 
   const TorrentFileEntry({
     required this.index,
     required this.name,
     required this.path,
     required this.sizeBytes,
+    this.downloadedBytes = 0,
+    this.isSelected = true,
   });
+
+  double get progress =>
+      sizeBytes > 0 ? (downloadedBytes / sizeBytes).clamp(0.0, 1.0) : 0.0;
 
   factory TorrentFileEntry.fromMap(Map<dynamic, dynamic> map) {
     return TorrentFileEntry(
@@ -18,6 +25,8 @@ class TorrentFileEntry {
       name: (map['name'] as String? ?? '').trim(),
       path: (map['path'] as String? ?? '').trim(),
       sizeBytes: (map['sizeBytes'] as num?)?.toInt() ?? 0,
+      downloadedBytes: (map['downloadedBytes'] as num?)?.toInt() ?? 0,
+      isSelected: map['selected'] as bool? ?? true,
     );
   }
 }

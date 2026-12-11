@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import '../../../shared/utils/responsive_layout.dart';
 import '../../browser/widgets/browser_toast.dart';
 import '../../downloads/services/download_preferences_service.dart';
 import '../models/settings_search_entry.dart';
@@ -12,12 +13,15 @@ import '../services/dns_settings_service.dart';
 import '../services/tab_settings_service.dart';
 import '../widgets/settings_app_bar.dart';
 import '../widgets/settings_group_card.dart';
+import '../widgets/settings_two_pane_layout.dart';
 import 'app_update_screen.dart';
 
 /// Redesigned Settings screen matching Figma mockups (Light 426 / Dark 319).
 /// Complies with rules.md §13, §29.2 (< 300 lines).
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  final bool embedded;
+
+  const SettingsScreen({super.key, this.embedded = false});
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -33,6 +37,15 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   String _autofillServiceName = '';
   AppVersionInfo? _versionInfo;
   bool _isCheckingVersion = false;
+  String _selectedRoute = '/settings/homepage';
+
+  void _openSubRoute(String route) {
+    if (ResponsiveLayout.isTabletLandscape(context)) {
+      setState(() => _selectedRoute = route);
+    } else {
+      context.push(route);
+    }
+  }
 
   @override
   void initState() {
@@ -167,21 +180,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     final scaffoldBg = isDark ? const Color(0xFF0C0E14) : const Color(0xFFF8FAFC);
     const headerColor = Color(0xFF64748B);
 
-    return Scaffold(
-      backgroundColor: scaffoldBg,
-      appBar: SettingsAppBar(
-        onBack: () => Navigator.of(context).maybePop(),
-        isSearching: _isSearching,
-        searchController: _searchController,
-        onSearch: () => setState(() => _isSearching = true),
-        onSearchChanged: (q) => setState(() => _searchQuery = q),
-        onCloseSearch: () => setState(() {
-          _isSearching = false;
-          _searchQuery = '';
-          _searchController.clear();
-        }),
-      ),
-      body: ListenableBuilder(
+    final isLandscapeTablet = ResponsiveLayout.isTabletLandscape(context);
+    final listBody = ListenableBuilder(
         listenable: Listenable.merge([
           appearanceService,
           behaviorService,
@@ -213,21 +213,21 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     title: 'Homepage',
                     subtitle: 'Choose your startup page and homepage content',
                     trailing: _buildChevron(isDark),
-                    onTap: () => context.push('/settings/homepage'),
+                    onTap: () => _openSubRoute('/settings/homepage'),
                   ),
                   SettingsRowItem(
                     icon: PhosphorIcons.tabs,
                     title: 'Tabs',
                     subtitle: 'Auto-close inactive tabs (${tabSettingsService.settings.autoClosePeriod.label})',
                     trailing: _buildChevron(isDark),
-                    onTap: () => context.push('/settings/tabs'),
+                    onTap: () => _openSubRoute('/settings/tabs'),
                   ),
                   SettingsRowItem(
                     icon: PhosphorIcons.magnifyingGlass,
                     title: 'Default search engine',
                     subtitle: 'Pick the engine that powers the omnibox',
                     trailing: _buildChevron(isDark),
-                    onTap: () => context.push('/settings/search-engine'),
+                    onTap: () => _openSubRoute('/settings/search-engine'),
                   ),
                 ],
               ),
@@ -242,28 +242,28 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     title: 'Downloads',
                     subtitle: _downloadsSubtitle(downloadPrefs),
                     trailing: _buildChevron(isDark),
-                    onTap: () => context.push('/settings/downloads'),
+                    onTap: () => _openSubRoute('/settings/downloads'),
                   ),
                   SettingsRowItem(
                     icon: PhosphorIcons.arrowSquareOut,
                     title: 'App links',
                     subtitle: behaviorService.appLinksMode.label,
                     trailing: _buildChevron(isDark),
-                    onTap: () => context.push('/settings/app-links'),
+                    onTap: () => _openSubRoute('/settings/app-links'),
                   ),
                   SettingsRowItem(
                     icon: PhosphorIcons.playCircle,
                     title: 'Media & playback',
                     subtitle: 'Background play and media notification controls',
                     trailing: _buildChevron(isDark),
-                    onTap: () => context.push('/settings/media-playback'),
+                    onTap: () => _openSubRoute('/settings/media-playback'),
                   ),
                   SettingsRowItem(
                     icon: PhosphorIcons.shieldCheck,
                     title: 'Secure DNS',
                     subtitle: DnsSettingsService.instance.summaryLabel,
                     trailing: _buildChevron(isDark),
-                    onTap: () => context.push('/settings/dns'),
+                    onTap: () => _openSubRoute('/settings/dns'),
                   ),
                 ],
               ),
@@ -281,7 +281,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                       appearanceService.settings.themeModeName,
                       isDark,
                     ),
-                    onTap: () => context.push('/settings/theme'),
+                    onTap: () => _openSubRoute('/settings/theme'),
                   ),
                   SettingsRowItem(
                     icon: PhosphorIcons.textAa,
@@ -291,7 +291,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                       '${appearanceService.textZoomPercent}%',
                       isDark,
                     ),
-                    onTap: () => context.push('/settings/text-size'),
+                    onTap: () => _openSubRoute('/settings/text-size'),
                   ),
                 ],
               ),
@@ -313,14 +313,14 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     title: 'Extensions',
                     subtitle: 'Manage add-ons and web extensions',
                     trailing: _buildChevron(isDark),
-                    onTap: () => context.push('/settings/extensions'),
+                    onTap: () => _openSubRoute('/settings/extensions'),
                   ),
                   SettingsRowItem(
                     icon: PhosphorIcons.broom,
                     title: 'Clear browsing data',
                     subtitle: 'Erase history, cache, cookies & tokens',
                     trailing: _buildChevron(isDark),
-                    onTap: () => context.push('/settings/clear-data'),
+                    onTap: () => _openSubRoute('/settings/clear-data'),
                   ),
                 ],
               ),
@@ -354,7 +354,36 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             ],
           );
         },
-      ),
+      );
+
+    return Scaffold(
+      backgroundColor: scaffoldBg,
+      appBar: widget.embedded
+          ? null
+          : SettingsAppBar(
+              onBack: () => Navigator.of(context).maybePop(),
+              isSearching: _isSearching,
+              searchController: _searchController,
+              onSearch: () => setState(() => _isSearching = true),
+              onSearchChanged: (q) => setState(() => _searchQuery = q),
+              onCloseSearch: () => setState(() {
+                _isSearching = false;
+                _searchQuery = '';
+                _searchController.clear();
+              }),
+            ),
+      body: isLandscapeTablet
+          ? Row(
+              children: [
+                SizedBox(
+                  width: ResponsiveLayout.settingsLeftPaneWidth,
+                  child: listBody,
+                ),
+                const VerticalDivider(width: 1),
+                Expanded(child: SettingsDetailPane(route: _selectedRoute)),
+              ],
+            )
+          : listBody,
     );
   }
 
@@ -454,7 +483,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           title: 'Homepage',
           subtitle: 'Choose your startup page and homepage content',
           trailing: _buildChevron(isDark),
-          onTap: () => context.push('/settings/homepage'),
+          onTap: () => _openSubRoute('/settings/homepage'),
         ),
       ),
       SettingsSearchEntry(
@@ -465,7 +494,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           title: 'Tabs',
           subtitle: 'Auto-close inactive tabs (${tabSettingsService.settings.autoClosePeriod.label})',
           trailing: _buildChevron(isDark),
-          onTap: () => context.push('/settings/tabs'),
+          onTap: () => _openSubRoute('/settings/tabs'),
         ),
       ),
       SettingsSearchEntry(
@@ -476,7 +505,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           title: 'Default search engine',
           subtitle: 'Pick the engine that powers the omnibox',
           trailing: _buildChevron(isDark),
-          onTap: () => context.push('/settings/search-engine'),
+          onTap: () => _openSubRoute('/settings/search-engine'),
         ),
       ),
       SettingsSearchEntry(
@@ -487,7 +516,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           title: 'Downloads',
           subtitle: _downloadsSubtitle(DownloadPreferencesService.instance),
           trailing: _buildChevron(isDark),
-          onTap: () => context.push('/settings/downloads'),
+          onTap: () => _openSubRoute('/settings/downloads'),
         ),
       ),
       SettingsSearchEntry(
@@ -498,7 +527,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           title: 'App links',
           subtitle: behaviorService.appLinksMode.label,
           trailing: _buildChevron(isDark),
-          onTap: () => context.push('/settings/app-links'),
+          onTap: () => _openSubRoute('/settings/app-links'),
         ),
       ),
       SettingsSearchEntry(
@@ -509,7 +538,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           title: 'Media & playback',
           subtitle: 'Background play and media notification controls',
           trailing: _buildChevron(isDark),
-          onTap: () => context.push('/settings/media-playback'),
+          onTap: () => _openSubRoute('/settings/media-playback'),
         ),
       ),
       SettingsSearchEntry(
@@ -520,7 +549,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           title: 'Theme',
           subtitle: 'Follow system, light, or dark',
           trailing: _buildValueWithChevron(appearanceService.settings.themeModeName, isDark),
-          onTap: () => context.push('/settings/theme'),
+          onTap: () => _openSubRoute('/settings/theme'),
         ),
       ),
       SettingsSearchEntry(
@@ -531,7 +560,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           title: 'Text size',
           subtitle: 'Scale page text for easier reading',
           trailing: _buildValueWithChevron('${appearanceService.textZoomPercent}%', isDark),
-          onTap: () => context.push('/settings/text-size'),
+          onTap: () => _openSubRoute('/settings/text-size'),
         ),
       ),
       SettingsSearchEntry(
@@ -553,7 +582,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           title: 'Extensions',
           subtitle: 'Manage add-ons and web extensions',
           trailing: _buildChevron(isDark),
-          onTap: () => context.push('/settings/extensions'),
+          onTap: () => _openSubRoute('/settings/extensions'),
         ),
       ),
       SettingsSearchEntry(
@@ -564,7 +593,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           title: 'Clear browsing data',
           subtitle: 'Erase history, cache, cookies & tokens',
           trailing: _buildChevron(isDark),
-          onTap: () => context.push('/settings/clear-data'),
+          onTap: () => _openSubRoute('/settings/clear-data'),
         ),
       ),
       SettingsSearchEntry(

@@ -600,7 +600,10 @@ class _AddDownloadDialogState extends State<AddDownloadDialog> {
         .clamp(260.0, media.size.height * 0.92);
 
     return Container(
-      constraints: BoxConstraints(maxHeight: maxHeight),
+      constraints: BoxConstraints(
+        maxWidth: MediaQuery.sizeOf(context).shortestSide >= 600 ? 560 : double.infinity,
+        maxHeight: maxHeight,
+      ),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: palette.bg,

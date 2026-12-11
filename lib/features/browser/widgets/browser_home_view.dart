@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import '../../../shared/utils/responsive_layout.dart';
 import '../../../theme/tokens/app_colors.dart';
 import '../../../theme/tokens/app_radius.dart';
 import '../../../theme/tokens/app_spacing.dart';
@@ -45,8 +46,11 @@ class BrowserHomeView extends StatelessWidget {
 
         return Container(
           color: bgColor,
-          child: ListView(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.x4, vertical: AppSpacing.x6),
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: ResponsiveLayout.homeContentMaxWidth),
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.x4, vertical: AppSpacing.x6),
             children: [
               Text(
                 'Explore & Discover',
@@ -84,6 +88,7 @@ class BrowserHomeView extends StatelessWidget {
                 ),
               ],
             ],
+            ),
           ),
         );
       },
@@ -98,7 +103,10 @@ class BrowserHomeView extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final itemWidth = constraints.maxWidth / 4;
+        final columns = ResponsiveLayout.isTablet(context)
+            ? (constraints.maxWidth / 96).floor().clamp(4, 8)
+            : 4;
+        final itemWidth = constraints.maxWidth / columns;
         return Wrap(
           runSpacing: AppSpacing.x4,
           children: [

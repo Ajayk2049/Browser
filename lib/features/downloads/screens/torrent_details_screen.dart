@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../models/download_task.dart';
+import '../models/torrent_inspection.dart';
 import '../services/download_service.dart';
 import '../utils/download_list_grouping.dart';
 import '../widgets/delete_download_dialog.dart';
 import '../widgets/download_detail_components.dart';
 import '../widgets/download_share_modal.dart';
 import '../widgets/speed_limit_dialog.dart';
+import '../widgets/torrent_files_progress_card.dart';
 
 /// Screen displaying detailed metadata, peer statistics, and tracker details for a BitTorrent download.
 /// Adheres to rules.md §13, §29.2 (< 300 lines).
@@ -25,6 +27,7 @@ class _TorrentDetailsScreenState extends State<TorrentDetailsScreen> {
   late DownloadTask _task;
   final DownloadService _service = DownloadService();
   StreamSubscription<DownloadTask>? _sub;
+  List<TorrentFileEntry> _files = const [];
 
   static const List<String> _defaultTrackers = [
     'udp://tracker.opentrackr.org:1337',
@@ -36,9 +39,20 @@ class _TorrentDetailsScreenState extends State<TorrentDetailsScreen> {
   void initState() {
     super.initState();
     _task = widget.initialTask;
+    _refreshFileProgress();
     _sub = _service.downloadUpdates.listen((updated) {
-      if (mounted && updated.id == _task.id) setState(() => _task = updated);
+      if (mounted && updated.id == _task.id) {
+        setState(() => _task = updated);
+        _refreshFileProgress();
+      }
     });
+  }
+
+  Future<void> _refreshFileProgress() async {
+    final files = await _service.getTorrentFileProgress(_task.id);
+    if (mounted && files.isNotEmpty) {
+      setState(() => _files = files);
+    }
   }
 
   @override
@@ -268,6 +282,12 @@ class _TorrentDetailsScreenState extends State<TorrentDetailsScreen> {
             ),
           ),
           DownloadDetailComponents.buildDivider(borderColor),
+          if (_files.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16.0, 12.0, 16.0, 4.0),
+              child: TorrentFilesProgressCard(files: _files, isDark: isDark),
+            ),
+          ],
           Padding(
             padding: const EdgeInsets.fromLTRB(16.0, 12.0, 16.0, 6.0),
             child: Text('TRACKERS', style: TextStyle(fontFamily: 'Inter', fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.5, color: subColor)),

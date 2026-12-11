@@ -288,6 +288,16 @@ class DownloadService {
       return null;
     }
   }
+
+  Future<List<TorrentFileEntry>> getTorrentFileProgress(String taskId) async {
+    try {
+      final raw = await _methodChannel.invokeListMethod<dynamic>('getTorrentFileProgress', {'taskId': taskId});
+      if (raw == null) return const [];
+      return raw.whereType<Map<dynamic, dynamic>>().map(TorrentFileEntry.fromMap).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
   Future<bool> pauseDownload(String taskId) async {
     final p = _ytPending[taskId];
     if (p != null) {

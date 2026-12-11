@@ -44,6 +44,9 @@ mixin _BrowserViewMixin on
     final isCurrentBookmarked = BookmarksService.instance.isBookmarked(_activeTab.url);
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final isTablet = ResponsiveLayout.isTablet(context);
+    final effectiveBottomBarHeight = isTablet ? 0.0 : _bottomBarHeight;
+    final effectiveTopBarHeight = _topBarHeight + (isTablet ? TabletTabStrip.height : 0.0);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final homeCanvas = isDark ? AppColors.homeBackgroundDark : AppColors.homeBackgroundLight;
     // The start page and the error page paint [homeCanvas] themselves, so the
@@ -94,7 +97,7 @@ mixin _BrowserViewMixin on
                   loading: _isDetecting,
                   forceVisible: YoutubeGrabberService.extractVideoId(_activeTab.url) != null,
                   chromeAnimation: keyboardOpen ? null : _chromeAnimation,
-                  bottomBarHeight: _bottomBarHeight,
+                  bottomBarHeight: effectiveBottomBarHeight,
                   bottomInset: bottomInset,
                   refreshListenable: _mediaVersionNotifier,
                   countBuilder: () => _detectedMedia.length,
@@ -112,7 +115,7 @@ mixin _BrowserViewMixin on
                       builder: (context, child) {
                         final t = _shouldPinChrome ? 1.0 : _chromeAnimation.value;
                         return Transform.translate(
-                          offset: Offset(0, -_topBarHeight * (1.0 - t)),
+                          offset: Offset(0, -effectiveTopBarHeight * (1.0 - t)),
                           child: child,
                         );
                       },
@@ -126,7 +129,69 @@ mixin _BrowserViewMixin on
                             return Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                BrowserAddressBar(
+                                if (isTablet)
+                                  TabletTabStrip(
+                                    tabs: [
+                                      for (final t in _activeTabs)
+                                        t.info(isActive: t.id == _activeTabId),
+                                    ],
+                                    activeTabId: _activeTabId,
+                                    isPrivate: _isPrivateMode,
+                                    onSelectTab: _selectTab,
+                                    onCloseTab: _closeTab,
+                                    onNewTab: () => _newTab(),
+                                    onTogglePrivate: () {
+                                      final nextPrivate = !_isPrivateMode;
+                                      final targetPool = nextPrivate ? _privateTabs : _normalTabs;
+                                      if (targetPool.isEmpty) {
+                                        _newTab(nextPrivate);
+                                      } else {
+                                        setState(() => _isPrivateMode = nextPrivate);
+                                        _selectTab(targetPool.first.id);
+                                      }
+                                    },
+                                  ),
+                                if (isTablet)
+                                  TabletNavigationBar(
+                                    canGoBack: _activeTab.canGoBack,
+                                    canGoForward: _activeTab.canGoForward,
+                                    isHome: _activeTab.isHome,
+                                    isPrivate: _isPrivateMode,
+                                    isAppFullScreen: _isAppFullScreen,
+                                    isDesktopMode: _activeTab.isDesktopMode,
+                                    onBack: () => _activeTab.controller.goBack(),
+                                    onForward: () => _activeTab.controller.goForward(),
+                                    onHome: _loadHome,
+                                    onDownloads: _openDownloads,
+                                    onBookmarks: _openBookmarks,
+                                    onMenuAction: _handleMenuAction,
+                                    addressBar: BrowserAddressBar(
+                                      controller: _urlController,
+                                      focusNode: _urlFocusNode,
+                                      onSubmitted: _handleSubmit,
+                                      isBookmarked: !_activeTab.isHome && isCurrentBookmarked,
+                                      onToggleBookmark: _activeTab.isHome ? null : _toggleBookmark,
+                                      onOpenPageInfo: _openPageSecurity,
+                                      onReload: () {
+                                        if (!_activeTab.isHome) {
+                                          setState(() => _activeTab.pageError = null);
+                                          unawaited(_activeTab.controller.retry());
+                                        }
+                                      },
+                                      onStop: _activeTab.isHome ? null : () => unawaited(_activeTab.controller.stop()),
+                                      isLoading: isLoading,
+                                      selectedEngine: _selectedEngine,
+                                      onEngineChanged: (e) => SearchEngineSettingsService.instance.updateSettings((c) => c.copyWith(defaultEngine: e)),
+                                      isHome: _activeTab.isHome,
+                                      isPrivate: _isPrivateMode,
+                                      onFocusChanged: (focused) {
+                                        _isAddressBarFocused = focused;
+                                        if (focused) _setChromeVisible(true);
+                                      },
+                                    ),
+                                  )
+                                else
+                                  BrowserAddressBar(
                                   controller: _urlController,
                                   focusNode: _urlFocusNode,
                                   onSubmitted: _handleSubmit,
@@ -167,7 +232,7 @@ mixin _BrowserViewMixin on
                     ),
                   ),
                 ),
-              if (!hideChrome && !keyboardOpen)
+              if (!hideChrome && !keyboardOpen && !isTablet)
                 Positioned(
                   bottom: 0,
                   left: 0,
@@ -205,7 +270,7 @@ mixin _BrowserViewMixin on
                 ),
               if (!hideChrome && _isFindInPageVisible)
                 Positioned(
-                  bottom: keyboardOpen ? 0.0 : _bottomBarHeight + bottomInset,
+                  bottom: keyboardOpen ? 0.0 : effectiveBottomBarHeight + bottomInset,
                   left: 0,
                   right: 0,
                   child: FindInPageBar(

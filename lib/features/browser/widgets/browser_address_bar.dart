@@ -201,9 +201,11 @@ class _BrowserAddressBarState extends State<BrowserAddressBar> {
   void _showOverlay() {
     _removeOverlay();
     final overlayState = Overlay.of(context);
+    final renderBox = context.findRenderObject() as RenderBox?;
+    final barWidth = renderBox?.size.width ?? (MediaQuery.sizeOf(context).width - 24);
     _overlayEntry = OverlayEntry(
       builder: (ctx) => Positioned(
-        width: MediaQuery.of(ctx).size.width - 24,
+        width: barWidth,
         child: CompositedTransformFollower(
           link: _layerLink,
           showWhenUnlinked: false,

@@ -249,6 +249,34 @@ class TorrentEngine(
         handle = null
     }
 
+    fun getFileProgressSnapshot(): List<Map<String, Any>> {
+        val th = handle ?: return emptyList()
+        return try {
+            val ti = th.torrentFile() ?: return emptyList()
+            val files = ti.files()
+            val progress = th.fileProgress()
+            val priorities = try { th.filePriorities() } catch (_: Exception) { null }
+            val count = ti.numFiles()
+            (0 until count).map { i ->
+                val relPath = files.filePath(i)
+                val name = files.fileName(i)
+                val size = files.fileSize(i)
+                val downloaded = if (i < progress.size) progress[i] else 0L
+                val selected = priorities == null || i >= priorities.size || priorities[i] != Priority.IGNORE
+                mapOf(
+                    "index" to i,
+                    "name" to name,
+                    "path" to relPath,
+                    "sizeBytes" to size,
+                    "downloadedBytes" to downloaded,
+                    "selected" to selected
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     companion object {
         fun isMagnetOrTorrent(url: String): Boolean {
             val lower = url.lowercase().trim()
