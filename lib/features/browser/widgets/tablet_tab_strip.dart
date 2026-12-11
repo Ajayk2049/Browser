@@ -48,33 +48,93 @@ class TabletTabStrip extends StatelessWidget {
           ),
           const SizedBox(width: AppSpacing.x2),
           Expanded(
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: tabs.length,
-              separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.x1),
-              itemBuilder: (context, index) {
-                final tab = tabs[index];
-                final active = tab.id == activeTabId;
-                return _TabPill(
-                  tab: tab,
-                  isActive: active,
-                  isPrivate: isPrivate,
-                  onTap: () => onSelectTab(tab.id),
-                  onClose: () => onCloseTab(tab.id),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                const maxTabWidth = 210.0;
+                const minTabWidth = 52.0;
+                const gap = AppSpacing.x1;
+                const plusWidth = 40.0;
+                final count = tabs.length;
+                final availableForTabs = (constraints.maxWidth - plusWidth).clamp(0.0, double.infinity);
+                final idealWidth = count > 0
+                    ? ((availableForTabs - (count * gap)) / count).clamp(minTabWidth, maxTabWidth)
+                    : maxTabWidth;
+                final totalNeeded = count * (idealWidth + gap) + plusWidth;
+                final needsScroll = totalNeeded > constraints.maxWidth + 0.5;
+                final showCloseOnInactive = idealWidth >= 108.0;
+
+                if (needsScroll) {
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: ListView.builder(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: count,
+                          itemBuilder: (context, index) {
+                            final tab = tabs[index];
+                            final active = tab.id == activeTabId;
+                            return Padding(
+                              padding: const EdgeInsets.only(right: gap),
+                              child: SizedBox(
+                                width: minTabWidth,
+                                child: _TabPill(
+                                  tab: tab,
+                                  isActive: active,
+                                  isPrivate: isPrivate,
+                                  showClose: active || showCloseOnInactive,
+                                  onTap: () => onSelectTab(tab.id),
+                                  onClose: () => onCloseTab(tab.id),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: onNewTab,
+                        tooltip: 'New tab',
+                        icon: Icon(
+                          PhosphorIcons.plus,
+                          size: 18,
+                          color: isPrivate ? Colors.white70 : colorScheme.onSurfaceVariant,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ],
+                  );
+                }
+
+                return Row(
+                  children: [
+                    for (final tab in tabs)
+                      Padding(
+                        padding: const EdgeInsets.only(right: gap),
+                        child: SizedBox(
+                          width: idealWidth,
+                          child: _TabPill(
+                            tab: tab,
+                            isActive: tab.id == activeTabId,
+                            isPrivate: isPrivate,
+                            showClose: (tab.id == activeTabId) || showCloseOnInactive,
+                            onTap: () => onSelectTab(tab.id),
+                            onClose: () => onCloseTab(tab.id),
+                          ),
+                        ),
+                      ),
+                    IconButton(
+                      onPressed: onNewTab,
+                      tooltip: 'New tab',
+                      icon: Icon(
+                        PhosphorIcons.plus,
+                        size: 18,
+                        color: isPrivate ? Colors.white70 : colorScheme.onSurfaceVariant,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ],
                 );
               },
             ),
-          ),
-          const SizedBox(width: AppSpacing.x1),
-          IconButton(
-            onPressed: onNewTab,
-            tooltip: 'New tab',
-            icon: Icon(
-              PhosphorIcons.plus,
-              size: 18,
-              color: isPrivate ? Colors.white70 : colorScheme.onSurfaceVariant,
-            ),
-            visualDensity: VisualDensity.compact,
           ),
         ],
       ),
@@ -129,6 +189,7 @@ class _TabPill extends StatelessWidget {
   final BrowserTabInfo tab;
   final bool isActive;
   final bool isPrivate;
+  final bool showClose;
   final VoidCallback onTap;
   final VoidCallback onClose;
 
@@ -136,6 +197,7 @@ class _TabPill extends StatelessWidget {
     required this.tab,
     required this.isActive,
     required this.isPrivate,
+    this.showClose = true,
     required this.onTap,
     required this.onClose,
   });
@@ -163,11 +225,7 @@ class _TabPill extends StatelessWidget {
             padding: const EdgeInsets.only(left: AppSpacing.x3, right: AppSpacing.x1),
             child: Row(
               children: [
-                Icon(
-                  isPrivate ? PhosphorIcons.detective : PhosphorIcons.globe,
-                  size: 14,
-                  color: fg,
-                ),
+                _buildLeadingIcon(fg),
                 const SizedBox(width: AppSpacing.x2),
                 Expanded(
                   child: Text(
@@ -180,19 +238,50 @@ class _TabPill extends StatelessWidget {
                     ),
                   ),
                 ),
-                InkWell(
-                  onTap: onClose,
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Icon(PhosphorIcons.x, size: 13, color: fg),
+                if (showClose)
+                  InkWell(
+                    onTap: onClose,
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(PhosphorIcons.x, size: 13, color: fg),
+                    ),
                   ),
-                ),
               ],
             ),
           ),
         ),
       ),
     );
+  }
+
+  Widget _buildLeadingIcon(Color fg) {
+    switch (tab.url) {
+      case 'dab://settings':
+        return Icon(PhosphorIcons.gear, size: 14, color: fg);
+      case 'dab://downloads':
+        return Icon(PhosphorIcons.downloadSimple, size: 14, color: fg);
+      case 'dab://bookmarks':
+        return Icon(PhosphorIcons.bookmarksSimple, size: 14, color: fg);
+      case 'dab://history':
+        return Icon(PhosphorIcons.clockCounterClockwise, size: 14, color: fg);
+    }
+    if (isPrivate) {
+      return Icon(PhosphorIcons.detective, size: 14, color: fg);
+    }
+    final host = Uri.tryParse(tab.url)?.host ?? '';
+    if (host.isNotEmpty) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(3),
+        child: Image.network(
+          'https://www.google.com/s2/favicons?domain=$host&sz=64',
+          width: 14,
+          height: 14,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => Icon(PhosphorIcons.globe, size: 14, color: fg),
+        ),
+      );
+    }
+    return Icon(PhosphorIcons.globe, size: 14, color: fg);
   }
 }

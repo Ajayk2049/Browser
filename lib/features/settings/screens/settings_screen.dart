@@ -213,6 +213,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     title: 'Homepage',
                     subtitle: 'Choose your startup page and homepage content',
                     trailing: _buildChevron(isDark),
+                    isSelected: isLandscapeTablet && _selectedRoute == '/settings/homepage',
                     onTap: () => _openSubRoute('/settings/homepage'),
                   ),
                   SettingsRowItem(
@@ -220,6 +221,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     title: 'Tabs',
                     subtitle: 'Auto-close inactive tabs (${tabSettingsService.settings.autoClosePeriod.label})',
                     trailing: _buildChevron(isDark),
+                    isSelected: isLandscapeTablet && _selectedRoute == '/settings/tabs',
                     onTap: () => _openSubRoute('/settings/tabs'),
                   ),
                   SettingsRowItem(
@@ -227,6 +229,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     title: 'Default search engine',
                     subtitle: 'Pick the engine that powers the omnibox',
                     trailing: _buildChevron(isDark),
+                    isSelected: isLandscapeTablet && _selectedRoute == '/settings/search-engine',
                     onTap: () => _openSubRoute('/settings/search-engine'),
                   ),
                 ],
@@ -242,6 +245,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     title: 'Downloads',
                     subtitle: _downloadsSubtitle(downloadPrefs),
                     trailing: _buildChevron(isDark),
+                    isSelected: isLandscapeTablet && _selectedRoute == '/settings/downloads',
                     onTap: () => _openSubRoute('/settings/downloads'),
                   ),
                   SettingsRowItem(
@@ -249,6 +253,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     title: 'App links',
                     subtitle: behaviorService.appLinksMode.label,
                     trailing: _buildChevron(isDark),
+                    isSelected: isLandscapeTablet && _selectedRoute == '/settings/app-links',
                     onTap: () => _openSubRoute('/settings/app-links'),
                   ),
                   SettingsRowItem(
@@ -256,6 +261,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     title: 'Media & playback',
                     subtitle: 'Background play and media notification controls',
                     trailing: _buildChevron(isDark),
+                    isSelected: isLandscapeTablet && _selectedRoute == '/settings/media-playback',
                     onTap: () => _openSubRoute('/settings/media-playback'),
                   ),
                   SettingsRowItem(
@@ -263,6 +269,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     title: 'Secure DNS',
                     subtitle: DnsSettingsService.instance.summaryLabel,
                     trailing: _buildChevron(isDark),
+                    isSelected: isLandscapeTablet && _selectedRoute == '/settings/dns',
                     onTap: () => _openSubRoute('/settings/dns'),
                   ),
                 ],
@@ -281,6 +288,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                       appearanceService.settings.themeModeName,
                       isDark,
                     ),
+                    isSelected: isLandscapeTablet && _selectedRoute == '/settings/theme',
                     onTap: () => _openSubRoute('/settings/theme'),
                   ),
                   SettingsRowItem(
@@ -291,6 +299,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                       '${appearanceService.textZoomPercent}%',
                       isDark,
                     ),
+                    isSelected: isLandscapeTablet && _selectedRoute == '/settings/text-size',
                     onTap: () => _openSubRoute('/settings/text-size'),
                   ),
                 ],
@@ -313,6 +322,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     title: 'Extensions',
                     subtitle: 'Manage add-ons and web extensions',
                     trailing: _buildChevron(isDark),
+                    isSelected: isLandscapeTablet && _selectedRoute == '/settings/extensions',
                     onTap: () => _openSubRoute('/settings/extensions'),
                   ),
                   SettingsRowItem(
@@ -320,6 +330,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     title: 'Clear browsing data',
                     subtitle: 'Erase history, cache, cookies & tokens',
                     trailing: _buildChevron(isDark),
+                    isSelected: isLandscapeTablet && _selectedRoute == '/settings/clear-data',
                     onTap: () => _openSubRoute('/settings/clear-data'),
                   ),
                 ],

@@ -102,7 +102,7 @@ mixin _BrowserTabsMixin on _BrowserCoreMixin, _BrowserChromeMixin, State<Browser
     _setChromeVisible(true);
   }
 
-  void _newTab([bool? isPrivate]) {
+  void _newTab([bool? isPrivate, bool focusAddressBar = true]) {
     if (_isFindInPageVisible) {
       _isFindInPageVisible = false;
       _activeTab.controller.clearFindInPage();
@@ -121,9 +121,11 @@ mixin _BrowserTabsMixin on _BrowserCoreMixin, _BrowserChromeMixin, State<Browser
     _syncLoadProgress();
     if (oldTab.id != _activeTab.id && !oldTab.isHome) oldTab.controller.setActive(false);
     _setChromeVisible(true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _urlFocusNode.requestFocus();
-    });
+    if (focusAddressBar) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _urlFocusNode.requestFocus();
+      });
+    }
   }
 
   void _openInNewTab(String url, {bool? isPrivate, bool isDesktopMode = false}) {

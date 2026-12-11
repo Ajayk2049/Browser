@@ -47,12 +47,14 @@ class SettingsAppBar extends StatelessWidget implements PreferredSizeWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16.0),
         child: Row(
           children: [
-            _CircleButton(
-              onTap: isSearching ? (onCloseSearch ?? onBack) : onBack,
-              isDark: isDark,
-              child: Icon(PhosphorIcons.caretLeft, size: 20.0, color: fgColor),
-            ),
-            const SizedBox(width: 10.0),
+            if (isSearching || (ModalRoute.of(context)?.canPop ?? false)) ...[
+              _CircleButton(
+                onTap: isSearching ? (onCloseSearch ?? onBack) : onBack,
+                isDark: isDark,
+                child: Icon(PhosphorIcons.caretLeft, size: 20.0, color: fgColor),
+              ),
+              const SizedBox(width: 10.0),
+            ],
             Expanded(
               child: isSearching
                   ? Container(

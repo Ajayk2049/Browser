@@ -11,9 +11,11 @@ class TabletNavigationBar extends StatelessWidget {
   final bool isPrivate;
   final bool isAppFullScreen;
   final bool isDesktopMode;
+  final bool canShare;
   final VoidCallback onBack;
   final VoidCallback onForward;
   final VoidCallback onHome;
+  final VoidCallback onShare;
   final VoidCallback onDownloads;
   final VoidCallback onBookmarks;
   final ValueChanged<BrowserMenuAction> onMenuAction;
@@ -27,9 +29,11 @@ class TabletNavigationBar extends StatelessWidget {
     required this.isPrivate,
     required this.isAppFullScreen,
     required this.isDesktopMode,
+    required this.canShare,
     required this.onBack,
     required this.onForward,
     required this.onHome,
+    required this.onShare,
     required this.onDownloads,
     required this.onBookmarks,
     required this.onMenuAction,
@@ -74,15 +78,15 @@ class TabletNavigationBar extends StatelessWidget {
           Expanded(child: addressBar),
           const SizedBox(width: AppSpacing.x1),
           IconButton(
-            onPressed: onDownloads,
-            tooltip: 'Downloads',
-            icon: Icon(PhosphorIcons.downloadSimple, size: 20, color: fg),
+            onPressed: canShare ? onShare : null,
+            tooltip: 'Share',
+            icon: Icon(PhosphorIcons.shareNetwork, size: 20, color: canShare ? fg : disabledFg),
             visualDensity: VisualDensity.compact,
           ),
           IconButton(
-            onPressed: onBookmarks,
-            tooltip: 'Bookmarks',
-            icon: Icon(PhosphorIcons.bookmarksSimple, size: 20, color: fg),
+            onPressed: onDownloads,
+            tooltip: 'Downloads',
+            icon: Icon(PhosphorIcons.downloadSimple, size: 20, color: fg),
             visualDensity: VisualDensity.compact,
           ),
           BrowserMenuPopup(

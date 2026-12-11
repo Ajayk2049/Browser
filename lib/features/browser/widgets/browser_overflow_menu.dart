@@ -267,10 +267,12 @@ class _BrowserMenuRoute extends PopupRoute<BrowserMenuAction> {
     Animation<double> secondaryAnimation,
   ) {
     final size = MediaQuery.sizeOf(context);
+    final openDownward = buttonRect.top < size.height * 0.45;
     final page = Stack(
       children: [
         Positioned(
-          bottom: size.height - buttonRect.top + 8.0,
+          top: openDownward ? buttonRect.bottom + 8.0 : null,
+          bottom: openDownward ? null : size.height - buttonRect.top + 8.0,
           right: 12.0,
           width: 224.0,
           child: _BrowserMenuCard(

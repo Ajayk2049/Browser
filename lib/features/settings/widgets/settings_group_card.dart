@@ -8,6 +8,7 @@ class SettingsRowItem {
   final String subtitle;
   final Widget? trailing;
   final VoidCallback? onTap;
+  final bool isSelected;
 
   const SettingsRowItem({
     this.icon,
@@ -16,6 +17,7 @@ class SettingsRowItem {
     required this.subtitle,
     this.trailing,
     this.onTap,
+    this.isSelected = false,
   });
 }
 
@@ -54,7 +56,12 @@ class SettingsGroupCard extends StatelessWidget {
                   margin: const EdgeInsets.only(left: 62.0, right: 12.0),
                   color: dividerColor,
                 ),
-              _SettingsRow(item: items[i], isDark: isDark),
+              _SettingsRow(
+            item: items[i],
+            isDark: isDark,
+            isFirst: i == 0,
+            isLast: i == items.length - 1,
+          ),
             ],
           ],
         ),
@@ -66,10 +73,14 @@ class SettingsGroupCard extends StatelessWidget {
 class _SettingsRow extends StatelessWidget {
   final SettingsRowItem item;
   final bool isDark;
+  final bool isFirst;
+  final bool isLast;
 
   const _SettingsRow({
     required this.item,
     required this.isDark,
+    this.isFirst = false,
+    this.isLast = false,
   });
 
   @override
@@ -87,6 +98,18 @@ class _SettingsRow extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 12.0),
           constraints: const BoxConstraints(minHeight: 64.0),
+          decoration: item.isSelected
+              ? BoxDecoration(
+                  borderRadius: BorderRadius.vertical(
+                    top: Radius.circular(isFirst ? 17.0 : 8.0),
+                    bottom: Radius.circular(isLast ? 17.0 : 8.0),
+                  ),
+                  border: Border.all(
+                    color: isDark ? Colors.white : Colors.black,
+                    width: 1.5,
+                  ),
+                )
+              : null,
           child: Row(
             children: [
               if (item.customLeading != null)

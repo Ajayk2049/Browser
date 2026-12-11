@@ -124,12 +124,13 @@ mixin _BrowserNavigationMixin
   }
 
   void _openInternalTab(String internalUrl) {
+    _urlFocusNode.unfocus();
     final existing = _activeTabs.where((t) => t.url == internalUrl).firstOrNull;
     if (existing != null) {
       _selectTab(existing.id);
       return;
     }
-    _newTab();
+    _newTab(null, false);
     setState(() => _activeTab.url = internalUrl);
   }
 

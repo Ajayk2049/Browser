@@ -82,11 +82,12 @@ mixin _BrowserTabViewsMixin on
               bookmarks: BookmarksService.instance.bookmarks,
             );
       if (_isFullScreen) return KeyedSubtree(key: ValueKey(tab.id), child: home);
+      final isTablet = ResponsiveLayout.isTablet(context);
       return Padding(
         key: ValueKey(tab.id),
         padding: EdgeInsets.only(
-          top: _topBarHeight,
-          bottom: keyboardOpen ? 0.0 : _bottomBarHeight + bottomInset,
+          top: _topBarHeight + (isTablet ? TabletTabStrip.height : 0.0),
+          bottom: (keyboardOpen || isTablet) ? 0.0 : _bottomBarHeight + bottomInset,
         ),
         child: home,
       );
